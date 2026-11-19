@@ -31,8 +31,59 @@ let reader;
 
 // ---------- database helpers ----------
 
+// Lock policy: a tool call waits for the database instead of failing with
+// "database is locked". Everyday contention (the app's short autocommit
+// writes, WAL) ends inside SQLite's busy_timeout — fine-grained polling,
+// invisible to the caller. A lock that outlives it (checkpoint, bulk app
+// write) hits the retry loop: wait 5 s and try again, for as long as it
+// takes. A retry cannot half-apply: a statement that reports BUSY left the
+// database untouched.
+const BUSY_TIMEOUT_MS = 4000;
+const BUSY_RETRY_MS = 5000;
+
+function isBusyError(e) {
+  return !!e && (e.errcode === 5 || /database is locked/i.test(e.errstr || e.message || ''));
+}
+
+// Blocks the event loop — fine here: a stdio server has no other useful work
+// while its only in-flight statement waits for the database.
+const waitSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+function retryOnBusy(run) {
+  for (;;) {
+    try {
+      return run();
+    } catch (e) {
+      if (!isBusyError(e)) throw e;
+      process.stderr.write(`mcp-zcode-sessions: database is locked, retrying in ${BUSY_RETRY_MS / 1000} s\n`);
+      waitSync(BUSY_RETRY_MS);
+    }
+  }
+}
+
+// The single gate for every connection in this file. node:sqlite gives up on
+// a lock almost instantly by default, so each connection gets busy_timeout,
+// and statement methods get the retry loop. exec stays bare — it only runs
+// pragmas on a fresh, not-yet-contended connection.
+function openDb(path, opts = {}) {
+  const db = new DatabaseSync(path, opts);
+  db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+  return {
+    prepare(sql) {
+      const stmt = retryOnBusy(() => db.prepare(sql));
+      return {
+        get: (...a) => retryOnBusy(() => stmt.get(...a)),
+        all: (...a) => retryOnBusy(() => stmt.all(...a)),
+        run: (...a) => retryOnBusy(() => stmt.run(...a)),
+      };
+    },
+    exec: (sql) => db.exec(sql),
+    close: () => db.close(),
+  };
+}
+
 function ro() {
-  reader ??= new DatabaseSync(DB, { readOnly: true });
+  reader ??= openDb(DB, { readOnly: true });
   return reader;
 }
 
@@ -388,7 +439,7 @@ function renameSession(args) {
     id = latest.f.replace(/^model-io-|\.jsonl$/g, '');
   }
   const s = requireSession(id);
-  const db = new DatabaseSync(DB);
+  const db = openDb(DB);
   try {
     db.prepare(
       "UPDATE session SET title = ?, title_source = 'custom'," +
@@ -408,7 +459,7 @@ function renameSession(args) {
 // while the missing pin would make the host fall back to the workspace
 // default plan and switch the session off its model.
 function sessionModel(id) {
-  const db = new DatabaseSync(DB, { readOnly: true });
+  const db = openDb(DB, { readOnly: true });
   try {
     const u = db.prepare(
       'SELECT provider_id, model_id FROM model_usage' +
@@ -430,7 +481,7 @@ function sendMessage(args) {
   if (!message) throw new Error('message is required');
   const id = String(args.session_id || '').trim();
   if (!id) throw new Error('session_id is required');
-  const db = new DatabaseSync(TASKS_DB);
+  const db = openDb(TASKS_DB);
   try {
     const task = db.prepare(
       'SELECT model, json_extract(meta_json, \'$.thoughtLevel\') thought,' +
@@ -500,7 +551,7 @@ function sendMessage(args) {
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 function renameTitle(id, title) {
-  const db = new DatabaseSync(DB);
+  const db = openDb(DB);
   try {
     return db.prepare(
       "UPDATE session SET title = ?, title_source = 'custom'," +
@@ -592,7 +643,7 @@ async function spawnSession(args) {
   // Tasks regardless of the flag.
   let projectId = null;
   if (!asTask) {
-    const q = new DatabaseSync(TASKS_DB, { readOnly: true });
+    const q = openDb(TASKS_DB, { readOnly: true });
     try {
       projectId = q.prepare(
         'SELECT project_id FROM tasks WHERE workspace_key = ? AND deleted = 0' +
@@ -607,7 +658,7 @@ async function spawnSession(args) {
   const [providerId, modelId] = model.split('/');
   const selection = { providerId, modelId, options: { reasoningLevel: thoughtLevel } };
 
-  const db = new DatabaseSync(TASKS_DB);
+  const db = openDb(TASKS_DB);
   let aid;
   try {
     db.prepare(
@@ -640,7 +691,7 @@ async function spawnSession(args) {
   const deadline = Date.now() + 60000;
   while (Date.now() < deadline) {
     await sleep(2000);
-    const q = new DatabaseSync(TASKS_DB, { readOnly: true });
+    const q = openDb(TASKS_DB, { readOnly: true });
     try {
       run = q.prepare(
         'SELECT session_id, outcome, error FROM automation_runs' +
@@ -717,7 +768,7 @@ function currentSession(args) {
   // actually run on (model_usage) — that pin is what spawn_session wants when
   // the spawned session should follow this one.
   const task = (() => {
-    const db = new DatabaseSync(TASKS_DB, { readOnly: true });
+    const db = openDb(TASKS_DB, { readOnly: true });
     try {
       return db.prepare(
         'SELECT model, json_extract(meta_json, \'$.thoughtLevel\') thought FROM tasks' +
@@ -996,7 +1047,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
         jsonrpc: '2.0', id, result: {
           protocolVersion: params?.protocolVersion || '2024-11-05',
           capabilities: { tools: {} },
-          serverInfo: { name: 'zcode-sessions', version: '1.4.0' },
+          serverInfo: { name: 'zcode-sessions', version: '1.5.0' },
         },
       });
     } else if (method === 'tools/list') {
