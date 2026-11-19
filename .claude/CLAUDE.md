@@ -209,6 +209,14 @@ figma-инструмента упал — почти всегда это соб�
 
 Prioritize use of Context7 MCP instead of web searching for Library/API documentation access.
 
+## In-app browser — форма вызова тулов
+
+Браузерный тур `mcp__node_repl__js` — отложенный: вызывай его через `DeferredToolCall`
+строго с обоими полями, `{"name": "mcp__node_repl__js", "input": {"code": "…"}}`. Вызов
+без `name` (сырой `{"code": …}` или `{"input": {…}}`) падает с «Tool input failed
+inputSchema validation» — это забытая обёртка, а не сломанный браузер; не повторяй серию
+падений, исправь форму. `webReader` браузером не заменяется — локальные домены он не читает.
+
 ## In-app browser — ожидание загрузки
 
 Локальные dev-страницы тяжёлые: навигация и `domcontentloaded` не гарантируют, что целевой
