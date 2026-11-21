@@ -145,6 +145,16 @@ Spawn a background worker session (drill-style pipelines):
    lands in the driver as a user input, no polling needed (keep a file
    contract too: messages arrive only while the driver's app runs).
 
+Waiting for a worker's deliverable (2026-11-21, owner's rule): the worker
+writes the artifact to a file AND reports via `send_message` — the driver
+waits for that message and **sets no file watchers and no polling loops**; the
+file is the contract, the message is the wake-up. If the worker stays silent
+too long, check its state with `get_session` and ping it with `send_message` —
+do not re-spawn on silence alone. A delivery landing mid-turn interrupts the
+recipient (and a duplicated delivery — the same text arriving as steer and as
+prompt — interrupts it twice); after messaging a WORKING session, verify it
+resumed and did not leave the artifact half-written.
+
 ## Fallback when the MCP server is down or not loaded
 
 The server is `~/dotfiles/bin/mcp-zcode-sessions.mjs` (test: `echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | node ~/dotfiles/bin/mcp-zcode-sessions.mjs`). Without it, read the database directly (read-only!):
