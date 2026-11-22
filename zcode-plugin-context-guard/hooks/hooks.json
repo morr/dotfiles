@@ -1,0 +1,24 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash /Users/morr/dotfiles/bin/zcode-context-guard.sh"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash /Users/morr/dotfiles/bin/zcode-context-guard.sh"
+          }
+        ]
+      }
+    ]
+  }
+}
