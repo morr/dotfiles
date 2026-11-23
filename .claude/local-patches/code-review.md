@@ -20,9 +20,18 @@
 сообщением. Промпт — собственный вывод скилла, он пересылается на каждом вызове модели
 до конца сессии, а у саб-агентов есть `Read`.
 
+**Цель, часть 5 (третья ось — Guidelines):** репозиторный каталог `code-guidelines`
+(таблица проверок: у каждой детекция и форма фикса) перестал быть только файлом в списке
+источников Standards, который читают как любую другую книгу правил, — у него появился
+**свой саб-агент**, и его детекции **прогоняются** по добавленным строкам диффа. В списке
+Standards каталог остаётся: список «Sanctioned — do not fix» и датированные решения есть
+только в нём, и они нужны агентам, которые правят на месте.
+
 Наложить на: `~/.claude/skills/code-review/` — файлы **`SKILL.md`**, **`smells.md`** и
-**`review-wave.dwf.ts`** (второго и третьего в апстриме нет, они часть патча — волна ZCode
-и её smell baseline). `agents/openai.yaml` не трогаем.
+`review-wave.dwf.ts` (второго и третьего в апстриме нет, они часть патча — волна ZCode
+и её smell baseline). С 23.11 — ещё **`guidelines.md`** и **`scripts/added-lines.sh`**:
+протокол агента третьей оси и скрипт, по которому её детекции бегут по добавленным строкам.
+`agents/openai.yaml` не трогаем.
 
 Скилл ставится из набора Matt Pocock — переустанавливается через `/setup-matt-pocock-skills`,
 то есть патч затирается целиком, вместе с `smells.md`.
@@ -121,15 +130,22 @@
 → одной цельной строкой, дословно:
 
 ```md
-description: "Review the changes since a fixed point (commit, branch, tag, or merge-base) along two axes — Standards (the repo's documented coding standards) and Spec (the originating issue/spec plus the decisions recorded in the PR description). Runs both reviews in parallel sub-agents, then walks the findings one by one for a fix / don't-fix resolution from the user. Optional args, any order: the review point (asked for when omitted), the planner model (`opus` | `fable`), the decision mode (`manual` | `auto`), `worktree:<branch>`. Ends by committing the fixes, then pushing and updating the PR description when the branch has a PR. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to \"review since X\"."
+description: "Review the changes since a fixed point (commit, branch, tag, or merge-base) along three axes — Standards (the repo's documented coding standards), Spec (the originating issue/spec plus the decisions recorded in the PR description) and Guidelines (the detections of the repo's `code-guidelines` catalog, where it has one). Runs the reviews in parallel sub-agents, then walks the findings one by one for a fix / don't-fix resolution from the user. Optional args, any order: the review point (asked for when omitted), the planner model (`opus` | `fable`), the decision mode (`manual` | `auto`), `worktree:<branch>`. Ends by committing the fixes, then pushing and updating the PR description when the branch has a PR. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to \"review since X\"."
 ```
 
 Жёсткое ограничение: **вся строка `description:` — не длиннее 1024 символов** (префикс
 `description: ` считается), иначе ZCode молча отбрасывает скилл целиком — файл общий
 для Claude и ZCode, длина проверяется `awk '/^description:/{print length($0)}' SKILL.md`.
-Детали аргументов в описание не возвращать — их место в шаге 0.
+С третьей осью строка занимает 835 символов (837 байт — столько печатает `awk`; 820 — само
+описание). Детали аргументов в описание не возвращать — их место в шаге 0.
 
-### Вступление (абзац «Both axes run as parallel sub-agents…»)
+### Вступление (абзац «The axes run as parallel sub-agents…»)
+
+Первая строка — `Three-axis review of the diff between HEAD and a fixed point the user
+supplies:`, третьим буллетом — ось **Guidelines** (23.11): `does the diff trip the
+detections of the repo's code-guidelines catalog — the checks a review *runs*, where
+Standards reads? An axis only where the repo has that skill (step 3).` В абзаце про
+параллельных саб-агентов — `The axes run as **parallel sub-agents**` (было «Both axes»).
 
 Буллет оси Spec: `does the code faithfully implement the originating issue / spec` →
 `…, together with the decisions the PR description records on top of it?`.
@@ -169,7 +185,7 @@ user — one issue at a time, each with a resolution`, и следом отде�
   «фиксить / не фиксить» на каждую issue; `auto` — обход резолвит сам и останавливается
   только там, где резолюция критически важна.
 - **worktree** — `worktree:<branch>`, единственный параметр со своим значением: ветка ревью
-  уходит в собственный worktree (шаг 1), и всё ревью — обе оси, обход, коммиты — идёт там,
+  уходит в собственный worktree (шаг 1), и всё ревью — все оси, обход, коммиты — идёт там,
   а чекаут, где стартовала сессия, не трогается. Ветка называется явно, потому что голому
   слову взять её неоткуда: ревьюится всегда `HEAD`, а git не даёт worktree ветке,
   выгруженной в другом чекауте. Не задан — ревью в текущем чекауте, как раньше.
@@ -178,7 +194,7 @@ user — one issue at a time, each with a resolution`, и следом отде�
 
 - Эхо всех четырёх параметров **одной строкой до всего остального** (пример в тексте:
   `Точка отсчёта master, планировщик Opus, режим auto, worktree 8747-max`) — опечатка в ключевом слове должна
-  ловиться до того, как отработали две оси. Если точку пришлось спрашивать, строка эха
+  ловиться до того, как отработали оси. Если точку пришлось спрашивать, строка эха
   ждёт ответа шага 1: одна полная строка, а не две половины.
 - `auto` без модели — **не** автономный прогон: `issue-walk` всё равно откроется вопросом
   о модели. Для прогона без наблюдателя задаются оба ключевых слова.
@@ -260,7 +276,7 @@ point. It was omitted — ask for it, in one question, and don't offer to pick o
 
 Первый абзац апстрима (`CODING_STANDARDS.md`, `CONTRIBUTING.md`) не трогать.
 
-Абзац «Each smell reads…» и 12 буллетов Фаулера **удалить**, вместо них два абзаца:
+Абзац «Each smell reads…» и 12 буллетов Фаулера **удалить**, вместо них три абзаца:
 
 1. Что такое baseline и два его правила — **одной фразой**, без буллетов: набор запахов
    Фаулера, работающий даже когда репозиторий ничего не документирует, вместе с двумя
@@ -269,13 +285,23 @@ point. It was omitted — ask for it, in one question, and don't offer to pick o
 2. Указатель: baseline живёт в **`smells.md` рядом со скиллом**, а не в этом файле, потому
    что его единственный читатель — саб-агент Standards шага 4, и доходит он туда **путём**.
    Прямой запрет: не читать его здесь и не пересказывать — самому он не нужен.
+3. (С 23.11) Абзац **«A `code-guidelines` skill is an axis of its own.»** — репозиторный
+   скилл `code-guidelines` (в `.zcode/skills/` или `.claude/skills/`) остаётся в списке
+   стандартов (его sanctioned list и датированные решения связывают агентов, которые
+   правят) и кормит агента **Guidelines**, который его детекции **прогоняет** по диффу
+   (шаг 4), а не читает как очередную книгу правил. Нет такого скилла — ось пропускается,
+   одна строка, ревью остаётся двухосевым.
 
-### Шаг 4 «Spawn both sub-agents in parallel»
+### Шаг 4 «Spawn the sub-agents in parallel»
 
-Три новых абзаца **перед** брифами:
+В апстриме заголовок — «Spawn both sub-agents in parallel»; с 23.11 слова both нет: агентов
+три и больше. Первым в шаге стоит абзац **«In ZCode the wave is the same block of `Agent`
+calls as in Claude Code»** — волна из вызовов `Agent` одним сообщением: по агенту на область
+Standards, агент Guidelines, когда шаг 3 нашёл каталог, агент Spec; блок Standards в индексе
+первый, за ним Guidelines, потом Spec. Затем три абзаца **перед** брифами:
 
 - **«Parallel means one message, not one after another.»** Все агенты обзора уходят одним
-  блоком `Agent`-вызовов в одном сообщении: и две оси, и те несколько агентов, на которые
+  блоком `Agent`-вызовов в одном сообщении: и три оси, и те несколько агентов, на которые
   обычно расщепляется ось Standards (по типам файлов дифа). Второе сообщение — вторая волна;
   в тексте оставлен замер: третий агент стартовал на 98 секунд позже первого, впустую.
 - **«Give a sub-agent a path, never a paste, for anything that is already a file.»** Промпт —
@@ -293,8 +319,9 @@ point. It was omitted — ask for it, in one question, and don't offer to pick o
 
 - **чинят на месте только агенты Standards** — их области разбиты по типам файлов и
   попарно не пересекаются, чем параллельный фикс и безопасен; **агент Spec читает весь
-  дифф, его область пересекается с каждой** — он идёт обычным искателем (вердикты и файлы
-  доказательств, никаких правок), а его находки входят в индекс «глубокими», и в промпте
+  дифф, а агент Guidelines (с 23.11) — поперёк Ruby- и spec-областей, так что оба
+  пересекаются с фиксерами** — каждый идёт обычным искателем (вердикты и файлы
+  доказательств, никаких правок), его находки входят в индекс «глубокими», и в промпте
   это сказано одной строкой. Протокол каждого агента — **абсолютные пути**
   `issue-walk/auto/wave.md` и `issue-walk/auto/escalation.md` с указанием прочитать оба
   первыми: там триаж, правила фикса на месте, что агенту можно запускать, формат файла
@@ -310,7 +337,8 @@ point. It was omitted — ask for it, in one question, and don't offer to pick o
   и файл общего брифа (общее тело этого шага и есть бриф), а если шаг 0 не получил модель
   планировщика — **несёт вопрос о модели из шага 0 `issue-walk` в том же сообщении**:
   волне эта модель не нужна, ждать ответа нечему. Бриф несёт пути шага 2 (тикет, тело PR),
-  источники стандартов, baseline, команду дифа и список коммитов, каталоги скратчпада
+  источники стандартов, baseline, путь к каталогу `code-guidelines` (с 23.11), команду дифа
+  и список коммитов, каталоги скратчпада
   и два пути протоколов — и **никаких подсказок**: ни «обрати особое внимание на…»,
   ни «проверь фактами, что…», ни предварительного разбора, какой пункт эскалации к какой
   находке относится;
@@ -318,10 +346,11 @@ point. It was omitted — ask for it, in one question, and don't offer to pick o
   правят инплейс, и эта работа не требует полной модели — в `review-wave.dwf.ts` константа
   `FIXER_MODEL = "GLM-5.3-Flash"` и в персоне `model: auto ? FIXER_MODEL : undefined`
   (bare id — Flash того же плана, на котором стоит сессия, не жёстко один аккаунт).
-  Spec-искатель и вся `manual`-волна остаются на модели сессии. Замер по логам 04–05.11:
+  Spec-искатель, Guidelines-искатель (с 23.11) и вся `manual`-волна остаются на модели
+  сессии. Замер по логам 04–05.11:
   в четырёх прогонах на полной GLM-5.3 все ~9 100 модельных вызовов сабагентов волны ушли
   на неё — модель наследовалась от сессии, пина не было;
-- всё остальное в шаге стоит: две оси, расщепление по типам файлов, одно сообщение,
+- всё остальное в шаге стоит: три оси, расщепление по типам файлов, одно сообщение,
   пути вместо паст.
 
 И последним — абзац **«Before the index, whatever the mode»**: когда агенты вернулись,
@@ -337,6 +366,10 @@ HEAD`, и SHA сверяется с запиненным в шаге 1 **в эт
 
 В **бриф Standards**: буллет «plus the smell baseline from step 3 pasted in full» →
 `plus the absolute path of the smell baseline, with the instruction to read that file first`.
+Туда же (с 23.11) — про каталог: `A code-guidelines catalog on the list is read for its
+sanctioned list and dated decisions; its rows are the Guidelines agent's to report.` —
+каталог Standards-агент читает ради sanctioned list и решений, а строки каталога репортит
+только агент Guidelines: одна и та же строка кода не должна стать двумя issue двух осей.
 Туда же — **сверка с коммит-сообщениями ветки**: прежде чем репортить, что что-то изменено
 молча, не задокументировано или сделано вопреки здравому смыслу, агент читает `git log`
 ветки; коммит, записавший ровно это решение, убивает находку — если только находка не стоит
@@ -360,7 +393,22 @@ HEAD`, и SHA сверяется с запиненным в шаге 1 **в эт
 - правило приоритета внутри брифа: `The PR description outranks the issue where it
   explicitly says so` — такие расхождения не репортить, а перечислить одной closing-строкой
   («что я счёл решённым»), чтобы оператор видел, что было снято;
-- условие пропуска саб-агента: «если нет спеки» → «если нет **и** спеки, **и** описания PR».
+- условие пропуска саб-агента: «если нет спеки» → «если нет **и** спеки, **и** описания PR»;
+  с 23.11 — «…, the Guidelines one when step 3 found no catalog, and note either in the
+  final report»: оба пропуска отмечаются строкой в итоговом отчёте.
+
+**Бриф Guidelines** (новый с 23.11, после брифа Spec), три буллета:
+
+- команда дифа и список коммитов, и оба пути шага 2;
+- **абсолютный путь к каталогу** и **абсолютные пути `guidelines.md` и
+  `scripts/added-lines.sh` в директории самого скилла**, с указанием прочитать
+  `guidelines.md` первым: это весь протокол агента, он не пересказывается ни в `SKILL.md`,
+  ни в брифе;
+- закрывающие строки отчёта печатаются вместе с индексом, `MASS` — первыми, и не «как
+  есть» (отчёт агента на английском), а по русскому шаблону из брифа:
+  `S2 — 658 попаданий в 97 файлах, вне обхода: список <path>, чинит выметание
+  /code-guidelines <точка отсчёта>` — строка каталога, где больше десяти попаданий в файл
+  или больше десяти файлов, — дрейф для выметания, не для обхода.
 
 ### Шаг 5 «Aggregate» → «Walk the findings — `issue-walk`»
 
@@ -371,12 +419,12 @@ HEAD`, и SHA сверяется с запиненным в шаге 1 **в эт
 ```md
 ### 5. Walk the findings — `issue-walk`
 
-Load the `issue-walk` skill (the shared loop: index → per-issue banner, card, Fable-planned diff, one question, action → ledger) and run it over the two sub-agent reports with these slots:
+Load the `issue-walk` skill (the shared loop: index → per-issue banner, card, Fable-planned diff, one question, action → ledger) and run it over the findings — assembled from the wave agents' reports, each of which returns the per-finding shape of `wave.md`, so the index lines are mechanical — with these slots:
 
-1. **Index line** — `N. [Standards|Spec] · [hard|judgement] · path/to/file.rb — title`. **Keep the axes labelled and don't rerank across them** — the separation is the point (see _Why two axes_). Standards block first, then Spec. Don't dedupe across axes: the same file flagged by both is two issues; say so on the second one.
-2. **Почему source** — the standard (file + rule), the spec line, or the PR description line, verbatim; for a baseline smell, name the smell and say it's a judgement call. On a Spec issue re-read the PR description yourself before writing it: a divergence that is a decision recorded there gets the mark `снято описанием PR` (the user may disagree with their own past decision — still ask).
+1. **Index line** — `N. [Standards|Guidelines|Spec] · [hard|judgement] · path/to/file.rb — title`. **Keep the axes labelled and don't rerank across them** — the separation is the point (see _Why three axes_). Standards block first, then Guidelines, then Spec; a Guidelines title carries its row (`S8 · spec/x_spec.rb:41 — named subject`). Don't dedupe across axes: the same file flagged by two of them is two issues; say so on the second one.
+2. **Почему source** — the standard (file + rule), the spec line, or the PR description line, verbatim; for a baseline smell, name the smell and say it's a judgement call; for a Guidelines issue, the catalog's row — its check, its fix form, the note it argues with. On a Spec issue re-read the PR description yourself before writing it: a divergence that is a decision recorded there gets the mark `снято описанием PR` (the user may disagree with their own past decision — still ask).
 3. **On close** — nothing beyond the standard closing line.
-4. **Ledger columns** — `Ось` (Standards / Spec), still in index order, no reranking across axes.
+4. **Ledger columns** — `Ось` (Standards / Guidelines / Spec), still in index order, no reranking across axes.
 5–7. **Card sections, question options, verification and planning** — the defaults of `issue-walk`, not overridden here: the four-section card, the two options «Фиксить» / «Не фиксить», and the sliding planner window verifying every finding and returning its card and plan, re-checked against the disk by this session.
 8. **Planner model** — the keyword of step 0, when it was given. Passed, `issue-walk` skips its model question; not passed, this slot stays empty and the question is asked there.
 9. **Decision mode** — the keyword of step 0: `manual` (the default) or `auto`. In `auto`, the change summary that closes the ledger is part of the deliverable, not an extra.
@@ -390,7 +438,7 @@ Load the `issue-walk` skill (the shared loop: index → per-issue banner, card, 
 
 ### Новый шаг «### 6. Close the branch out»
 
-Ставится после шага 5, перед «## Why two axes». Открывается абзацем **«The push does not
+Ставится после шага 5, перед «## Why three axes» (до 23.11 — «Why two axes»). Открывается абзацем **«The push does not
 depend on the walk»**: ветка с PR из шага 2b пушится в конце каждого ревью — с фиксами и без,
 с worktree и без, потому что незапушенные коммиты, сделанные до ревью, — ровно то, чего
 читатели PR иначе не увидят. Обход ничего не поменял на диске — ни коммитов, ни обновления
@@ -449,9 +497,62 @@ PR**; на PR завязаны только пуш и обновление оп�
 
 Итого в файле 14 строк вида `- **`: 2 правила + 12 запахов.
 
+### Новый файл `guidelines.md`
+
+С 23.11. Протокол агента третьей оси — лежит рядом со скиллом по той же причине, что
+`smells.md`: его единственный читатель — саб-агент Guidelines шага 4, и доходит он туда
+**путём** (абсолютным, с указанием прочитать первым); в `SKILL.md` и в брифе не
+пересказывается. Пять разделов:
+
+- **The scope: the lines the diff added** — находка заякорена на строках, которые дифф
+  добавил. Команды каталога написаны для выметания целых директорий и как есть возвращают
+  старый дрейф сотнями, поэтому каждая детекция идёт через `added-lines.sh`; старый дрейф —
+  дело выметания `/code-guidelines <точка отсчёта>`.
+- **Row by row** — три рода строк каталога: с паттерном (прогнать), с формой без паттерна
+  (прочитать добавленные строки директории против строки), про порядок или повтор (дефект —
+  в том, *куда* дифф поставил блок: читать блок вместе с окружением с диска). Уроки после
+  таблиц проверяются вместе со строками.
+- **What settles a hit** — по порядку: замечания самой строки; разделы после таблиц (урок,
+  который объясняет попадание; **sanctioned перекрывает строку**); записанное решение —
+  в самой строке (датированное решение — запись репозитория, как коммит-сообщение),
+  в коммитах ветки, в описании PR.
+- **How many** — строка без попаданий не репортится; немного (до десяти попаданий в файл
+  и до десяти файлов на строку) — одна находка на строку каталога в файле; больше —
+  **массовый дрейф: репортится, не обходится**: сырой список в
+  `<scratchpad>/guidelines/<row>.txt`, три попадания читаются как образцы, в отчёте одна
+  строка на строку каталога (`MASS · …`).
+- **What comes back** — discrete numbered items: адрес, строка каталога (id и название
+  в заголовке), добавленные строки дословно, форма фикса одной строкой, тип (`hard` —
+  детекция попала, и ничто из списков не читается на попадании; `judgement` — строка
+  оставляет выбор открытым либо попадание на краю оговорки). Закрывающие строки: `MASS`
+  первыми, по каждой строке — сколько попаданий снято списками и почему; детекция, которая
+  стреляет мимо, — как дефект каталога, не диффа. В `auto` форма возврата — из `wave.md`.
+
+### Новый файл `scripts/added-lines.sh`
+
+С 23.11. Строки, которые дифф добавил, в виде `<path>:<line>:<text>` — поток, по которому
+бежит детекция: `added-lines.sh <fixed-point> '<regex>' [<pathspec>...]`. Сравнение
+трёхточечное, как у самого ревью. Паттерн и пути — из строки каталога
+(`rg -n 'change \{' spec/` → `added-lines.sh master 'change \{' spec/`); паттерн,
+начинающийся с `^`, перезаякоривается за префиксом `path:line:`. Нет попаданий — `no hits`
+и код 0; неразрешимая точка отсчёта или сломанный regex — ошибка в stderr и ненулевой код.
+Заголовок `+++` разбирается с двумя особенностями git: имя с пробелом получает хвостовую
+табуляцию, имя с кавычкой приходит целиком в кавычках (префикс `b/` внутри). POSIX `sh` +
+`awk` + `rg`, без зависимостей; файл **исполняемый** — при пересоздании из патча не забыть
+`chmod +x`.
+
+### Секция «## Why two axes» → «## Why three axes»
+
+С 23.11 секция тронута: заголовок и ссылка на него (слот 1 шага 5) говорят «three»,
+«fail the other» → «fail another», третьим буллетом — `Code that reads clean but trips a
+detection nobody ran → **Standards pass, Guidelines fail.**`, финальная фраза — «…masking
+the others», и после неё одно предложение: **For the third that is the whole point: a
+detection reviews only when somebody runs it, and as one file on the standards list its
+rows were read.** Первый абзац и два первых буллета — как в апстриме.
+
 ### Что не трогаем
 
-Секцию «## Why two axes», первый абзац шага 3, средние абзацы шага 1 и `agents/openai.yaml`.
+Первый абзац шага 3, средние абзацы шага 1 и `agents/openai.yaml`.
 
 ## Слоты `issue-walk` (справка, патча не требует)
 
@@ -543,6 +644,20 @@ PR**; на PR завязаны только пуш и обновление оп�
   сессии — замер по логам четырёх прогонов 04–05.11: ~9 100 вызовов на полной GLM-5.3.
   Патч заодно стал называть `review-wave.dwf.ts` в «Наложить на» — файл жил в скилле
   с самого появления волны, но в патче упомянут не был.
+- **23.11.2026** — третья ось **Guidelines**: репозиторный каталог `code-guidelines` получил
+  своего саб-агента, который **прогоняет** его детекции по добавленным строкам диффа
+  (`scripts/added-lines.sh`), а не читает его как очередной источник стандартов. Каталог
+  в списке Standards остался (sanctioned list есть только в нём и нужен фиксерам волны),
+  но строки каталога репортит только агент Guidelines. В `auto` агент — обычный искатель,
+  как Spec: его область пересекается с Ruby-областью фиксеров. Массовый дрейф (больше
+  десяти попаданий в файл или десяти файлов на строку каталога) — строкой `MASS` вне
+  обхода. Замеры на ветке `9169-storage-expenses-report` (261 файл, +11 190 строк): S8
+  по добавленным строкам — 0 попаданий, той же командой по всей `spec/` — 16; S2 (цепочки
+  вызовов в одну строку) — 658 попаданий по добавленным строкам. Протокол — в новом
+  `guidelines.md`. `SKILL.md` вырос с 28 055 до 30 359 символов (лимит ~30 КБ — следующее
+  добавление начинать с разреза на стадии), строка `description` — 835 символов (лимит 1024).
+  Заодно блок шага 5 в «Правках» свернут с фактическим текстом скилла (его вводная фраза
+  отставала — «over the two sub-agent reports»).
 
 ## Проверка
 
@@ -564,6 +679,12 @@ grep -n -E 'four optional|worktree:<branch>|The worktree comes first|### 7\. Rem
 grep -n -E 'The push does not depend on the walk|worktree не мой|never with `--delete-branch`' ~/.claude/skills/code-review/SKILL.md
 grep -n 'FIXER_MODEL' ~/.claude/skills/code-review/review-wave.dwf.ts  # пин GLM-5.3-Flash для фиксеров auto-волны (константа + model: в персоне)
 grep -c '^- \*\*' ~/.claude/skills/code-review/smells.md            # 14 = 2 правила + 12 запахов
+grep -n -E 'Three-axis review|code-guidelines|Guidelines sub-agent prompt|Why three axes' ~/.claude/skills/code-review/SKILL.md   # третья ось Guidelines
+grep -n -F '[Standards|Guidelines|Spec] · [hard|judgement]' ~/.claude/skills/code-review/SKILL.md   # индексная строка
+grep -n -F '`Ось` (Standards / Guidelines / Spec)' ~/.claude/skills/code-review/SKILL.md   # колонка ledger'а
+grep -c '^## ' ~/.claude/skills/code-review/guidelines.md   # 5 разделов протокола агента Guidelines
+ls -l ~/.claude/skills/code-review/scripts/added-lines.sh   # исполняемый
+(cd ~/dotfiles && ~/.claude/skills/code-review/scripts/added-lines.sh HEAD~1 '^#!')   # адреса добавленных строк: <path>:<line>:<text>, либо no hits
 ```
 
 Чего в нём быть **не должно**: часть уехала в `issue-walk` 26.08.2026, часть удалена
@@ -576,6 +697,7 @@ grep -n 'Mysterious Name' ~/.claude/skills/code-review/SKILL.md     # пусто
 grep -n -E '▌ISSUE|fable-planner|AskUserQuestion' ~/.claude/skills/code-review/SKILL.md   # пусто
 grep -n -E '### 6\. Walk the issues|### 7\. Ledger' ~/.claude/skills/code-review/SKILL.md # пусто
 grep -n -E 'issue-tracker.md is missing|paste the text|pasted in full' ~/.claude/skills/code-review/SKILL.md # пусто
+grep -n -E 'Why two axes|Spawn both sub-agents|along two axes|Two-axis review|both axes' ~/.claude/skills/code-review/SKILL.md   # пусто (осей три)
 ```
 
 Парные части на месте (репозиторные скиллы, патча не требуют):
@@ -585,4 +707,5 @@ grep -n -E 'slot 8|slot 9' ~/develop/work/minisklad/.claude/skills/issue-walk/SK
 grep -n '▌' ~/develop/work/minisklad/.claude/skills/issue-walk/SKILL.md
 ls ~/develop/work/minisklad/.claude/skills/issue-walk/auto/    # wave.md, escalation.md и остальные
 grep -n 'code-review' ~/develop/work/minisklad/.claude/skills/git/SKILL.md   # исключение про push
+ls ~/develop/work/minisklad/.claude/skills/code-guidelines/    # каталог — источник третьей оси; нет скилла — ось пропускается
 ```
