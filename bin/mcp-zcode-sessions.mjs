@@ -499,10 +499,10 @@ function sendMessage(args) {
     const [providerId, rawModelId] = model.split('/');
     const dollar = rawModelId.indexOf('$');
     const modelId = dollar === -1 ? rawModelId : rawModelId.slice(0, dollar);
-    const level = dollar === -1 ? (task.thought || 'max') : rawModelId.slice(dollar + 1);
+    const level = dollar === -1 ? (task.thought || 'high') : rawModelId.slice(dollar + 1);
     const selection = {
       providerId, modelId,
-      options: { reasoningLevel: level || 'max' },
+      options: { reasoningLevel: level || 'high' },
     };
     // housekeeping: drop settled one-shot rows of ours older than 10 minutes
     db.prepare(
@@ -630,7 +630,8 @@ async function spawnSession(args) {
   } else if (!MODES.includes(mode)) {
     throw new Error(`unknown mode: ${mode} (build | edit | plan | yolo | guarded)`);
   }
-  const thoughtLevel = String(args.thought_level || 'max').trim();
+  // default high (2026-11-25 owner's rule: new sessions start on high, not max)
+  const thoughtLevel = String(args.thought_level || 'high').trim();
   const title = args.title ? String(args.title).trim() : null;
   // task defaults to true: spawned workers go to Tasks regardless of whether
   // the caller thought about the flag; task: false is the explicit opt-out
@@ -972,7 +973,7 @@ const TOOLS = [
         directory: { type: 'string', description: 'absolute path — the new session\'s working directory (e.g. the worktree path)' },
         model: { type: 'string', description: "'provider/model' pin, e.g. 'account:zai-individual-coding-plan/GLM-5.3-Flash' — required; a missing pin forces the workspace default plan" },
         mode: { type: 'string', enum: ['build', 'edit', 'plan', 'yolo', 'guarded'], description: 'permission mode of the new session. Default: the calling session\'s own mode (resolved like current_session). NEVER pass an approval-asking mode: `build` is forbidden outright, and for an unattended job `edit` is too (there high-risk Bash still prompts — 2026-11-05: a child stalled twice on Bash approvals because its caller passed \'edit\' as "safer than yolo"). Omit the mode to inherit, or pass explicitly only `yolo`/`guarded`/`plan` when the child must differ — an asking mode is legitimate only if the user explicitly named it' },
-        thought_level: { type: 'string', description: 'reasoning level of the model pin, default max' },
+        thought_level: { type: 'string', description: "reasoning level of the model pin, default 'high' — pass it explicitly when the caller's context may carry a stale 'max' default" },
         title: { type: 'string', description: 'optional session title (title_source=custom), applied once the session exists' },
         task: { type: 'boolean', description: 'default (omitted or true) — the session shows under Tasks (spawned workers: reviews, fixers, pipelines, drills); false — attached to the project of `directory`, its session list (explicit opt-out only). A directory never opened in the app has no project to attach to — such a session lands in Tasks either way' },
       },

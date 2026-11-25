@@ -198,7 +198,7 @@ print(f'{last_turn}|{last_req_age}|{picker}|{model}|{provider}')
       continue
     fi
     think=$(sqlite3 -readonly "$DB" "SELECT json_extract(meta_json,'\$.thoughtLevel') FROM tasks WHERE task_id='$sid' AND deleted=0" 2>/dev/null)
-    [[ -z "$think" || "$think" == "NULL" ]] && think="max"
+    [[ -z "$think" || "$think" == "NULL" ]] && think="high"
 
     wskey=$(sqlite3 -readonly "$DB" "SELECT workspace_key FROM tasks WHERE task_id='$sid' AND deleted=0" 2>/dev/null)
     wspath=$(sqlite3 -readonly "$DB" "SELECT workspace_path FROM tasks WHERE task_id='$sid' AND deleted=0" 2>/dev/null)

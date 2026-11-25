@@ -81,7 +81,13 @@ sessions burned reasoning on converting between the two).
   (high-risk Bash prompts there; a 2026-11-05 incident: a caller with a
   stale plan-mode belief passed 'edit' as "safer than yolo", and the child
   stalled twice on Bash approvals). Explicit modes: `yolo`/`guarded`/`plan`;
-  an asking mode only when the user names it) and delivers the prompt. Waits up
+  an asking mode only when the user names it) and delivers the prompt.
+  **Reasoning level is not inherited** — only the model and the mode are:
+  `thought_level` omitted means `high` (2026-11-25, owner's rule: new
+  sessions start on high; before that date the default was `max`, and a child
+  spawned without the argument ran on max while its parent ran on high). Pass
+  `thought_level: 'high'` explicitly anyway — an old transcript in the
+  caller's context may still carry the `max` default. Waits up
   to 60 s and returns the new session id. The ZCode-side replacement for
   `claude --bg`. **Placement** — by default (flag omitted or `task: true`) the
   session shows under Tasks: spawn_session exists for background workers
@@ -137,10 +143,11 @@ Send a message to another session:
 Spawn a background worker session (drill-style pipelines):
 1. `current_session` once, at the START of the driving session — before any
    parallel session exists — to learn the driver's own id;
-2. `spawn_session(prompt, directory: <worktree>, model: '…/…', mode: <driver's mode>, title: <branch>)` —
+2. `spawn_session(prompt, directory: <worktree>, model: '…/…', mode: <driver's mode>, thought_level: 'high', title: <branch>)` —
    no `task` argument needed: workers land under Tasks by default, not in the
    project's list (that's the point of a pipeline worker); the prompt carries
-   the driver's session id so the worker can report back;
+   the driver's session id so the worker can report back; `thought_level`
+   is always `high` unless the user named another level for this worker;
 3. the worker finishes with `send_message(driver_id, <report>)` — the report
    lands in the driver as a user input, no polling needed (keep a file
    contract too: messages arrive only while the driver's app runs).
