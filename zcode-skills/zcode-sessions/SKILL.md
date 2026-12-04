@@ -59,6 +59,14 @@ sessions burned reasoning on converting between the two).
   target runs a model turn is spliced in as a steer — text only, slash commands do not
   execute; `delay_seconds` (0-3600) holds the row so it lands on an idle session instead
   (for a slash-command message to the calling session — see the `self-compact` skill).
+  **Since the 2026-11-30 update (app 4.1.2, cli 0.18.3) slash commands are not parsed on this
+  road at all** — verified 2026-12-04: an idle-session `/compact`, bare or with text, starts a
+  plain model turn (`querySource: main_turn`), the model only reads the text. The cause (read in the
+  4.1.2 bundle): cli 0.18.3 stamps every queued/automated prompt `inputSyntax: "resolved"` and
+  skips text-command parsing for those; only input with attachments takes the legacy road where
+  parsing survives. So a slash command in a `spawn_session` prompt is not executed either (same
+  code path, not live-tested) — write the task in words and name the skill to load, instead of
+  `/code-review …`.
   The tool pins the target's
   model — the task row's pin, or, when the row has none (interactive sessions),
   the model the session actually runs on (`model_usage`), so the resume keeps
