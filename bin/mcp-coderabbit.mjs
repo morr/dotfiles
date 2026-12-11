@@ -29,7 +29,7 @@ import { fileURLToPath } from 'node:url';
 
 const VERSION = '1.0.0';
 const V1_MARKER = 'coderabbit-ai-generated:v1';
-const KNOWN_SEVERITIES = new Set(['critical', 'major', 'minor']);
+const KNOWN_SEVERITIES = new Set(['critical', 'major', 'minor', 'trivial']);
 
 function clip(s, n) {
   s = String(s ?? '');
@@ -95,8 +95,9 @@ function fetchThreads(owner, repo, pr) {
 //   severity paragraph  **<picture>…</picture> Minor** · **Category** · **Effort**
 //   claim               bold title + body paragraphs, up to the first collapsed
 //                       <details> block / ai-agent-prompt marker / ✅ status line
-//   <details> blocks    named by <summary>: "Prompt for AI Agents" (a plain
-//                       fence), "Committable suggestion" (a ```suggestion fence)
+//   <details> blocks    named by <summary>: "Prompt for AI Agents" or "Prompt to
+//                       fix issue" (a plain fence), "Committable suggestion" (a
+//                       ```suggestion fence)
 //   trailing            HTML-comment sentinels; after resolution a visible
 //                       `✅ Addressed in commits …` line
 // Old format (no marker): emoji line `_⚠️ Potential issue_` → major,
@@ -170,7 +171,7 @@ function parseV1(body) {
   if (headerIdx === -1) throw new Error('v1 body has no `severity · category · effort` header paragraph');
   const header = severityFromParagraph(paras[headerIdx]);
   const blocks = detailBlocks(body);
-  const prompt = findBlock(blocks, 'prompt for ai agents');
+  const prompt = findBlock(blocks, 'prompt for ai agents') || findBlock(blocks, 'prompt to fix issue');
   const promptForAi = prompt ? fenceContent(prompt.content) : '';
   let claim = paras.slice(headerIdx + 1).join('\n\n').trim();
   if (!claim) {
@@ -413,6 +414,18 @@ function selftest(fixturePath) {
     assert(/^\*\*Restrict `role` changes/.test(critical.claim || ''), 'expect/v1-critical.js: claim lost');
     assert(/delete :role unless current_user\.admin\?/.test(critical.committable_suggestion || ''), 'expect/v1-critical.js: suggested-fix block lost');
   } else problems.push('expect/v1-critical.js did not parse');
+
+  const trivial = byPath['expect/v1-trivial.js'];
+  if (trivial) {
+    assert(trivial.severity === 'trivial', `expect/v1-trivial.js: severity ${trivial.severity} !== trivial`);
+    assert(trivial.category === 'Maintainability & Code Quality', `expect/v1-trivial.js: category ${JSON.stringify(trivial.category)}`);
+    assert(trivial.effort === 'Quick win', `expect/v1-trivial.js: effort ${JSON.stringify(trivial.effort)}`);
+    assert(/^\*\*Keep the read-only GET specs/.test(trivial.claim || ''), 'expect/v1-trivial.js: claim lost');
+    assert(/Also applies to: 57-58/.test(trivial.claim || ''), 'expect/v1-trivial.js: "Also applies to" lost from the claim');
+    assert(!/Prompt to fix issue/.test(trivial.claim || ''), 'expect/v1-trivial.js: prompt summary leaked into the claim');
+    assert(/Remove the query-constructor spies/.test(trivial.prompt_for_ai || ''), 'expect/v1-trivial.js: prompt_for_ai lost');
+    assert(!trivial.committable_suggestion, 'expect/v1-trivial.js: phantom committable_suggestion');
+  } else problems.push('expect/v1-trivial.js did not parse');
 
   const expectedFails = nodes.filter(t => /expect\/drift-/.test(t.path)).map(t => t.path).sort();
   const actualFails = failedParse.map(f => f.path).sort();
