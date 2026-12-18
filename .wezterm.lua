@@ -359,12 +359,27 @@ local GUARD_STATUS_PRIORITY = { "fail", "running", "pass" }
 local OVERMIND_TITLE_COLOR = "#c4a7e7"
 
 -- claude code prefixes the pane title with a rotating moon while it is working
--- and with ✳ once it is idle, so the moon is the "busy" signal.
-local CLAUDE_BUSY_GLYPHS = { "◐", "◑", "◒", "◓" }
-local CLAUDE_BUSY_TITLE_COLOR = GUARD_STATUS_COLORS.running
+-- and with ✳ once it is idle, so the moon is the "busy" signal. pi does the
+-- same with a braille spinner, fed by the ~/.pi/agent/extensions/titlebar-spinner extension.
+local BUSY_TITLE_GLYPHS = {
+  claude = { "◐", "◑", "◒", "◓" },
+  pi = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" },
+}
+local BUSY_TITLE_COLOR = GUARD_STATUS_COLORS.running
 
-local function claude_busy(title)
-  for _, glyph in ipairs(CLAUDE_BUSY_GLYPHS) do
+-- pi paints the editor border with the thinking-level colour; the user's level
+-- is `low`, which the catppuccin-frappe theme maps to sapphire.
+local PI_IDLE_TITLE_COLOR = "#85c1dc"
+local PI_TITLE_PREFIX = "π - "
+
+local function agent_busy(title)
+  for _, glyph in ipairs(BUSY_TITLE_GLYPHS.claude) do
+    if title:find(glyph, 1, true) then
+      return true
+    end
+  end
+
+  for _, glyph in ipairs(BUSY_TITLE_GLYPHS.pi) do
     if title:find(glyph, 1, true) then
       return true
     end
@@ -374,8 +389,12 @@ local function claude_busy(title)
 end
 
 local function title_color(title)
-  if claude_busy(title) then
-    return CLAUDE_BUSY_TITLE_COLOR
+  if agent_busy(title) then
+    return BUSY_TITLE_COLOR
+  end
+
+  if title:find(PI_TITLE_PREFIX, 1, true) then
+    return PI_IDLE_TITLE_COLOR
   end
 
   if title:find("overmind", 1, true) then
