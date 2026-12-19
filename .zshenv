@@ -9,3 +9,6 @@
 if [[ ! -o interactive ]]; then
   unsetopt equals nomatch
 fi
+
+# function, not alias: zsh expands aliases at parse time, so they never fire in non-interactive shells (agents' Bash tools)
+fspec() { env -u HTTP_PROXY -u HTTPS_PROXY ./bin/flatware "$@" }
