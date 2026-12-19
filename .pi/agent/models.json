@@ -1,0 +1,12 @@
+{
+  "$schema": "https://pi.dev/schemas/models.schema.json",
+  "providers": {
+    "zai": {
+      "modelOverrides": {
+        "glm-5.4": {
+          "contextWindow": 400000
+        }
+      }
+    }
+  }
+}

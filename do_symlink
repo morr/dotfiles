@@ -20,6 +20,10 @@ files = %w[
   .claude/docs
   .claude/hooks
   .claude/themes
+  .pi/agent/settings.json
+  .pi/agent/models.json
+  .pi/agent/themes
+  .pi/agent/extensions
   .mcp.json
   .zcode/AGENTS.md
   .agents/mcp.json
