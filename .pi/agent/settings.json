@@ -21,7 +21,44 @@
   "powerline": {
     "placement": "below",
     "disabledSegments": [
-      "cost"
+      "cost",
+      "context_pct",
+      "context_total",
+      "token_total"
+    ],
+    "layout": {
+      "left": [
+        "model",
+        "thinking",
+        "shell_mode",
+        "path",
+        "git",
+        "queue",
+        "custom:session",
+        "custom:context",
+        "cost",
+        "custom:zai"
+      ]
+    },
+    "customItems": [
+      {
+        "id": "session",
+        "statusKey": "session-id",
+        "position": "left",
+        "selfColorize": true
+      },
+      {
+        "id": "context",
+        "statusKey": "context-total",
+        "position": "left",
+        "selfColorize": true
+      },
+      {
+        "id": "zai",
+        "statusKey": "zai-quota",
+        "position": "left",
+        "selfColorize": true
+      }
     ]
   },
   "extensionChangelogVersions": {
