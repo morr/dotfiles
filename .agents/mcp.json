@@ -1,1 +1,12 @@
-../.mcp.json
+{
+  "mcpServers": {
+    "wezterm-mcp": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "wezterm-mcp"
+      ],
+      "enabled": false
+    }
+  }
+}
