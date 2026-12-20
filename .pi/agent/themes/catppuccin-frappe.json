@@ -87,9 +87,9 @@
     "syntaxPunctuation": "overlay2",
 
     "thinkingOff": "overlay0",
-    "thinkingMinimal": "overlay2",
-    "thinkingLow": "sapphire",
-    "thinkingMedium": "sky",
+    "thinkingMinimal": "#646882",
+    "thinkingLow": "#74a5be",
+    "thinkingMedium": "#588090",
     "thinkingHigh": "#5fbf5f",
     "thinkingXhigh": "#5fbf5f",
     "thinkingMax": "red",
