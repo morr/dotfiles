@@ -66,7 +66,7 @@
     "mdLinkUrl": "sapphire",
     "mdCode": "pink",
     "mdCodeBlock": "green",
-    "mdCodeBlockBorder": "surface1",
+    "mdCodeBlockBorder": "overlay1",
     "mdQuote": "overlay2",
     "mdQuoteBorder": "surface2",
     "mdHr": "surface1",

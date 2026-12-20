@@ -1,0 +1,13 @@
+{
+  "colors": {
+    "context": "text",
+    "tokens": "text"
+  },
+  "icons": {
+    "session": "󰻾",
+    "model": "󰚩",
+    "auto": "",
+    "context": "\u001b[38;2;198;208;245m\u001b[0m",
+    "tokens": "\u001b[38;2;198;208;245m\u001b[0m"
+  }
+}
