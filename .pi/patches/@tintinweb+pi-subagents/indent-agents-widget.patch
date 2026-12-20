@@ -1,0 +1,40 @@
+--- a/dist/ui/agent-widget.js
++++ b/dist/ui/agent-widget.js
+@@ -367,7 +367,7 @@
+         if (!hasActive && !hasFinished)
+             return [];
+         const w = tui.terminal.columns;
+-        const truncate = (line) => truncateToWidth(line, w);
++        const truncate = (line) => truncateToWidth(line, w - 1);
+         const headingColor = hasActive ? "accent" : "dim";
+         const headingIcon = hasActive ? "●" : "○";
+         const frame = SPINNER[this.widgetFrame % SPINNER.length];
+@@ -499,7 +499,7 @@
+             const overflowText = overflowParts.join(", ");
+             lines.push(truncate(theme.fg("dim", "└─") + ` ${theme.fg("dim", `+${hiddenRunning + hiddenFinished} more (${overflowText})`)}`));
+         }
+-        return lines;
++        return lines.map((line) => ` ${line}`);
+     }
+     /** Force an immediate widget update. */
+     update() {
+--- a/src/ui/agent-widget.ts
++++ b/src/ui/agent-widget.ts
+@@ -443,7 +443,7 @@
+     if (!hasActive && !hasFinished) return [];
+ 
+     const w = tui.terminal.columns;
+-    const truncate = (line: string) => truncateToWidth(line, w);
++    const truncate = (line: string) => truncateToWidth(line, w - 1);
+     const headingColor = hasActive ? "accent" : "dim";
+     const headingIcon = hasActive ? "●" : "○";
+     const frame = SPINNER[this.widgetFrame % SPINNER.length];
+@@ -581,7 +581,7 @@
+       );
+     }
+ 
+-    return lines;
++    return lines.map((line) => ` ${line}`);
+   }
+ 
+   /** Force an immediate widget update. */
