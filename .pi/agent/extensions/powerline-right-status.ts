@@ -1,8 +1,11 @@
 /**
  * Session, git branch and project folder at the right edge of the powerline bar, flush with the screen
- * edge: `󰚩 GLM-5.4 · ⚡ 86%      󰣇 01a29478 · master ?1 · minisklad`. All three leave the rest of the
+ * edge: `󰚩 GLM-5.4 · ⚡ 86%      󰣇 01a29478 · master ?1 -12 · minisklad`. All three leave the rest of the
  * bar, which lists its segments in `powerline.layout` of the agent settings; the separator between
  * them is the bar's own, `powerline.separator`.
+ *
+ * The bar itself stays under the agents widget: pi draws the widgets above the editor in the order
+ * they were set, and the agents widget is set anew each time an agent starts.
  */
 
 import { execFile } from "node:child_process";
@@ -40,6 +43,7 @@ interface Changes {
 	staged: number;
 	unstaged: number;
 	untracked: number;
+	deleted: number;
 }
 
 function runGit(args: string[], cwd: string): Promise<string | null> {
@@ -51,7 +55,7 @@ function runGit(args: string[], cwd: string): Promise<string | null> {
 }
 
 function countChanges(status: string): Changes {
-	const changes = { staged: 0, unstaged: 0, untracked: 0 };
+	const changes = { staged: 0, unstaged: 0, untracked: 0, deleted: 0 };
 	for (const line of status.split("\n")) {
 		if (!line) continue;
 		if (line.startsWith("??")) {
@@ -68,7 +72,8 @@ function marks(changes: Changes | null, theme: Theme): string {
 	if (changes === null) return "";
 	const mark = (sign: string, count: number, color: "warning" | "success" | "muted") =>
 		count > 0 ? ` ${theme.fg(color, `${sign}${count}`)}` : "";
-	return mark("*", changes.unstaged, "warning") + mark("+", changes.staged, "success") + mark("?", changes.untracked, "muted");
+	return mark("*", changes.unstaged, "warning") + mark("+", changes.staged, "success") + mark("?", changes.untracked, "muted")
+		+ mark("-", changes.deleted, "error");
 }
 
 class RightStatus {
@@ -135,9 +140,18 @@ class RightStatus {
 	}
 
 	private async readChanges(): Promise<void> {
-		const status = await runGit(["status", "--porcelain"], this.cwd);
+		const [status, diff] = await Promise.all([
+			runGit(["status", "--porcelain"], this.cwd),
+			runGit(["diff", "HEAD", "--shortstat"], this.cwd),
+		]);
 		this.changesReadAt = Date.now();
-		this.changes = status === null ? null : countChanges(status);
+		if (status === null) {
+			this.changes = null;
+			return;
+		}
+		this.changes = countChanges(status);
+		// Staged and unstaged together, tracked files only: untracked ones have no line counts.
+		this.changes.deleted = Number(/(\d+) deletion/.exec(diff ?? "")?.[1] ?? 0);
 	}
 }
 
@@ -162,6 +176,8 @@ function withRightStatus(factory: WidgetFactory, rightStatus: () => RightStatus 
 
 export default function (pi: ExtensionAPI) {
 	let rightStatus: RightStatus | undefined;
+	const agentsWidget: { content: WidgetFactory | undefined; options?: ExtensionWidgetOptions } = { content: undefined };
+	const barWidget: { content: WidgetFactory | undefined; options?: ExtensionWidgetOptions } = { content: undefined };
 
 	pi.on("session_start", async (_event, ctx) => {
 		if (!ctx.hasUI) return;
@@ -176,12 +192,20 @@ export default function (pi: ExtensionAPI) {
 		if (WRAPPED in ui.setWidget) return;
 		// Extensions of the agent directory load before packages, so this runs ahead of the powerline installing its bar.
 		const set = ui.setWidget.bind(ui);
+		const setBar = () => {
+			if (barWidget.content) set(BAR, withRightStatus(barWidget.content, () => rightStatus), barWidget.options);
+		};
 		const intercept = ((key: string, content: string[] | WidgetFactory | undefined, options?: ExtensionWidgetOptions) => {
+			if (key === "agents") agentsWidget.content = content as WidgetFactory | undefined;
+			if (key === BAR) Object.assign(barWidget, { content, options });
 			if (typeof content === "function") {
 				set(key, key === BAR ? withRightStatus(content, () => rightStatus) : content, options);
 			} else {
 				set(key, content, options);
 			}
+			// A widget set again goes to the end of the container, i.e. below the others.
+			if (key === "agents" && content !== undefined) setBar();
+			if (key === BAR && agentsWidget.content) set("agents", agentsWidget.content, agentsWidget.options);
 		}) as SetWidget;
 		ui.setWidget = Object.assign(intercept, { [WRAPPED]: true });
 	});
