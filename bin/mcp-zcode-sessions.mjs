@@ -603,7 +603,7 @@ async function spawnSession(args) {
   // session's own mode — the 2026-10-30 incident: an /opsx:apply session
   // running guarded omitted mode, guessed its own mode wrong, and the child
   // got the default build ('ask before changes'). Inheritance, not escalation
-  // — same rule the sentry_drill docs state for fixers. The caller is the
+  // — same rule the sentry-drill docs state for fixers. The caller is the
   // newest open main session in process cwd (the same resolution
   // current_session uses); an unresolvable caller is refused, not defaulted
   // (see below). The 2026-11-05 incident is the other direction: a caller
@@ -969,7 +969,7 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        prompt: { type: 'string', description: 'the prompt the new session runs (e.g. \'/sentry_fix <handoff path>\')' },
+        prompt: { type: 'string', description: 'the prompt the new session runs (e.g. \'/sentry-fix <handoff path>\')' },
         directory: { type: 'string', description: 'absolute path — the new session\'s working directory (e.g. the worktree path)' },
         model: { type: 'string', description: "'provider/model' pin, e.g. 'account:zai-individual-coding-plan/GLM-5.3-Flash' — required; a missing pin forces the workspace default plan" },
         mode: { type: 'string', enum: ['build', 'edit', 'plan', 'yolo', 'guarded'], description: 'permission mode of the new session. Default: the calling session\'s own mode (resolved like current_session). NEVER pass an approval-asking mode: `build` is forbidden outright, and for an unattended job `edit` is too (there high-risk Bash still prompts — 2026-11-05: a child stalled twice on Bash approvals because its caller passed \'edit\' as "safer than yolo"). Omit the mode to inherit, or pass explicitly only `yolo`/`guarded`/`plan` when the child must differ — an asking mode is legitimate only if the user explicitly named it' },
