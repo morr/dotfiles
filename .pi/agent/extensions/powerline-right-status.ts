@@ -1,0 +1,188 @@
+/**
+ * Session, git branch and project folder at the right edge of the powerline bar, flush with the screen
+ * edge: `󰚩 GLM-5.4 · ⚡ 86%      󰣇 01a29478 · master ?1 · minisklad`. All three leave the rest of the
+ * bar, which lists its segments in `powerline.layout` of the agent settings; the separator between
+ * them is the bar's own, `powerline.separator`.
+ */
+
+import { execFile } from "node:child_process";
+import { basename } from "node:path";
+import { visibleWidth } from "@earendil-works/pi-tui";
+import type { ExtensionAPI, ExtensionContext, ExtensionWidgetOptions } from "@earendil-works/pi-coding-agent";
+
+type Theme = ExtensionContext["ui"]["theme"];
+type SetWidget = ExtensionContext["ui"]["setWidget"];
+type WidgetFactory = NonNullable<Parameters<SetWidget>[1]>;
+type Widget = ReturnType<WidgetFactory>;
+
+const BAR = "powerline-top";
+const FOLDER_ICON = "\u{F115}";
+const BRANCH_ICON = "\u{F126}";
+const SESSION_ICON = "\u{F0EFE}";
+const BRANCH_TTL_MS = 1_000;
+const CHANGES_TTL_MS = 2_000;
+const GAP = 2;
+const SEPARATORS: Record<string, string> = {
+	powerline: "\u{E0B0}",
+	"powerline-thin": "\u{E0B1}",
+	slash: "/",
+	pipe: "|",
+	block: "█",
+	none: " ",
+	ascii: ">",
+	dot: "·",
+	chevron: "›",
+	star: "✦",
+};
+const WRAPPED = Symbol("right status");
+
+interface Changes {
+	staged: number;
+	unstaged: number;
+	untracked: number;
+}
+
+function runGit(args: string[], cwd: string): Promise<string | null> {
+	// Without it, polling `git status` refreshes the index and takes `.git/index.lock`, racing an interactive git in the same repo.
+	const env = { ...process.env, GIT_OPTIONAL_LOCKS: "0" };
+	return new Promise((resolve) => {
+		execFile("git", args, { cwd, env, timeout: 5000 }, (error, stdout) => resolve(error ? null : stdout));
+	});
+}
+
+function countChanges(status: string): Changes {
+	const changes = { staged: 0, unstaged: 0, untracked: 0 };
+	for (const line of status.split("\n")) {
+		if (!line) continue;
+		if (line.startsWith("??")) {
+			changes.untracked++;
+		} else {
+			if (line[0] !== " ") changes.staged++;
+			if (line[1] !== " ") changes.unstaged++;
+		}
+	}
+	return changes;
+}
+
+function marks(changes: Changes | null, theme: Theme): string {
+	if (changes === null) return "";
+	const mark = (sign: string, count: number, color: "warning" | "success" | "muted") =>
+		count > 0 ? ` ${theme.fg(color, `${sign}${count}`)}` : "";
+	return mark("*", changes.unstaged, "warning") + mark("+", changes.staged, "success") + mark("?", changes.untracked, "muted");
+}
+
+class RightStatus {
+	private branch: string | null = null;
+	private changes: Changes | null = null;
+	private branchReadAt = 0;
+	private changesReadAt = 0;
+	private reading: Promise<void> | null = null;
+	private noRepository = false;
+
+	private readonly cwd: string;
+	private readonly theme: Theme;
+	private readonly sessionManager: ExtensionContext["sessionManager"];
+	private readonly separator: string;
+
+	constructor(cwd: string, theme: Theme, sessionManager: ExtensionContext["sessionManager"], separator: string) {
+		this.cwd = cwd;
+		this.theme = theme;
+		this.sessionManager = sessionManager;
+		this.separator = separator;
+	}
+
+	/** Reads what has expired; tells whether anything was read. The first read takes the branch and the
+	 * changes together, so the status does not flash a clean branch before the changes arrive. */
+	refresh(): Promise<boolean> {
+		if (this.noRepository || this.reading) return Promise.resolve(false);
+		const now = Date.now();
+		const firstRead = this.branchReadAt === 0;
+		const reads: Promise<void>[] = [];
+		if (firstRead || now - this.branchReadAt >= BRANCH_TTL_MS) reads.push(this.readBranch());
+		if (firstRead || now - this.changesReadAt >= CHANGES_TTL_MS) reads.push(this.readChanges());
+		if (reads.length === 0) return Promise.resolve(false);
+		const reading = Promise.all(reads).then(() => {
+			this.reading = null;
+		});
+		this.reading = reading;
+		return reading.then(() => true);
+	}
+
+	render(): string {
+		const muted = (text: string) => this.theme.fg("muted", text);
+		const name = this.sessionManager.getSessionName?.()?.trim();
+		const parts = [muted(`${SESSION_ICON} ${name || this.sessionManager.getSessionId().slice(0, 8) || "new"}`)];
+
+		const folder = this.theme.fg("success", `${FOLDER_ICON} ${basename(this.cwd) || this.cwd}`);
+		if (this.branch !== null && !(this.changes === null && this.reading !== null)) {
+			const { staged, unstaged, untracked } = this.changes ?? { staged: 0, unstaged: 0, untracked: 0 };
+			const color = staged + unstaged + untracked > 0 ? "warning" : "success";
+			parts.push(this.theme.fg(color, `${BRANCH_ICON} ${this.branch}`) + marks(this.changes, this.theme));
+		}
+		parts.push(folder);
+
+		return parts.join(` ${this.theme.fg("muted", this.separator)} `);
+	}
+
+	private async readBranch(): Promise<void> {
+		const branch = await runGit(["rev-parse", "--abbrev-ref", "HEAD"], this.cwd);
+		this.branchReadAt = Date.now();
+		if (branch === null) {
+			this.noRepository = true;
+			return;
+		}
+		this.branch = branch.trim();
+	}
+
+	private async readChanges(): Promise<void> {
+		const status = await runGit(["status", "--porcelain"], this.cwd);
+		this.changesReadAt = Date.now();
+		this.changes = status === null ? null : countChanges(status);
+	}
+}
+
+/** The status ends the bar's first line, at least `GAP` cells after its last segment. */
+function withRightStatus(factory: WidgetFactory, rightStatus: () => RightStatus | undefined): WidgetFactory {
+	return (tui, theme) => {
+		const widget = factory(tui, theme);
+		const render = widget.render.bind(widget);
+		widget.render = (width) => {
+			const lines = render(width);
+			const current = rightStatus();
+			if (!current || lines.length === 0) return lines;
+			void current.refresh().then((read) => read && tui.requestRender());
+			const text = current.render();
+			const room = width - visibleWidth(lines[0] ?? "") - visibleWidth(text);
+			if (room < GAP) return lines;
+			return [`${lines[0]}${" ".repeat(room)}${text}`, ...lines.slice(1)];
+		};
+		return widget;
+	};
+}
+
+export default function (pi: ExtensionAPI) {
+	let rightStatus: RightStatus | undefined;
+
+	pi.on("session_start", async (_event, ctx) => {
+		if (!ctx.hasUI) return;
+		const powerline = (pi.getSettings() as { powerline?: { separator?: string } }).powerline;
+		rightStatus = new RightStatus(
+			ctx.cwd,
+			ctx.ui.theme,
+			ctx.sessionManager,
+			SEPARATORS[powerline?.separator ?? ""] ?? SEPARATORS["powerline-thin"],
+		);
+		const ui = ctx.ui;
+		if (WRAPPED in ui.setWidget) return;
+		// Extensions of the agent directory load before packages, so this runs ahead of the powerline installing its bar.
+		const set = ui.setWidget.bind(ui);
+		const intercept = ((key: string, content: string[] | WidgetFactory | undefined, options?: ExtensionWidgetOptions) => {
+			if (typeof content === "function") {
+				set(key, key === BAR ? withRightStatus(content, () => rightStatus) : content, options);
+			} else {
+				set(key, content, options);
+			}
+		}) as SetWidget;
+		ui.setWidget = Object.assign(intercept, { [WRAPPED]: true });
+	});
+}

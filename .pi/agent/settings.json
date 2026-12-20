@@ -34,12 +34,9 @@
     ],
     "layout": {
       "left": [
-        "custom:session",
         "custom:model",
         "custom:model_level",
         "shell_mode",
-        "path",
-        "git",
         "queue",
         "custom:context",
         "cost",
@@ -56,12 +53,6 @@
       {
         "id": "model_level",
         "statusKey": "model-level",
-        "position": "left",
-        "selfColorize": true
-      },
-      {
-        "id": "session",
-        "statusKey": "session-id",
         "position": "left",
         "selfColorize": true
       },
