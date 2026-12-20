@@ -381,10 +381,15 @@ local BUSY_TITLE_GLYPHS = {
 }
 local BUSY_TITLE_COLOR = GUARD_STATUS_COLORS.running
 
--- pi paints the editor border with the thinking-level colour; the user's level
--- is `low`, which the catppuccin-frappe theme maps to sapphire.
-local PI_IDLE_TITLE_COLOR = "#85c1dc"
-local PI_TITLE_PREFIX = "π - "
+-- pi paints the editor border and the `thinking` segment of its powerline bar with
+-- the thinking-level colour; the tab takes the same colours. The level arrives as the
+-- `pi_thinking` user var, set by ~/.pi/agent/extensions/tab-thinking-level.ts, so the
+-- pane title stays clean. Levels the powerline theme does not colour stay uncoloured.
+local PI_THINKING_LEVEL_COLORS = {
+  low = "#85c1dc",
+  high = "#5fbf5f",
+  max = "#e78284",
+}
 
 local function agent_busy(title)
   for _, glyph in ipairs(BUSY_TITLE_GLYPHS.claude) do
@@ -402,16 +407,12 @@ local function agent_busy(title)
   return false
 end
 
-local function title_color(title)
-  if agent_busy(title) then
+local function title_color(tab)
+  if agent_busy(tab.active_pane.title) then
     return BUSY_TITLE_COLOR
   end
 
-  if title:find(PI_TITLE_PREFIX, 1, true) then
-    return PI_IDLE_TITLE_COLOR
-  end
-
-  if title:find("overmind", 1, true) then
+  if tab.active_pane.title:find("overmind", 1, true) then
     return OVERMIND_TITLE_COLOR
   end
 end
@@ -454,7 +455,10 @@ wezterm.on("format-tab-title", function(tab)
   title = string.format("%d: %s%s", tab.tab_index + 1, unseen_output and "* " or "", title)
 
   if guard_color == nil then
-    local color = title_color(title)
+    local color = title_color(tab)
+    if color == nil then
+      color = PI_THINKING_LEVEL_COLORS[tab.active_pane.user_vars.pi_thinking]
+    end
     if color == nil then
       return title
     end
