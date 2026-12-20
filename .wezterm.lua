@@ -89,6 +89,16 @@ local function is_neovim_process(pane)
   return process_name:match("n?vim") ~= nil
 end
 
+-- pi runs as node; the `π - ` title prefix is set by the titlebar-spinner extension
+local function is_pi_process(pane)
+  local process_name = pane:get_foreground_process_name()
+  if process_name == nil or not process_name:match("/node$") then
+    return false
+  end
+
+  return pane:get_title():find("π - ", 1, true) ~= nil
+end
+
 local function create_neovim_keybind(key)
   return {
     key = key,
@@ -153,11 +163,12 @@ config.keys = {
     key = "v",
     mods = "CMD",
     action = wezterm.action_callback(function(window, pane)
-      -- if is_neovim_process(pane) then
-      --   window:perform_action({ SendKey = { key = "v", mods = "ALT" } }, pane)
-      -- else
-      window:perform_action(wezterm.action.PasteFrom("Clipboard"), pane)
-      -- end
+      -- pi reads the clipboard itself, so a picture in it is pasted as well
+      if is_pi_process(pane) then
+        window:perform_action({ SendKey = { key = "v", mods = "CTRL" } }, pane)
+      else
+        window:perform_action(wezterm.action.PasteFrom("Clipboard"), pane)
+      end
     end),
   },
 
@@ -458,5 +469,12 @@ wezterm.on("format-tab-title", function(tab)
     { Text = " " .. title },
   }
 end)
+-- cmd + z - undo (pi editor, zsh readline) as ctrl+_
+table.insert(config.keys, {
+  key = "z",
+  mods = "CMD",
+  action = wezterm.action.SendString("\x1f"),
+})
 
 return config
+
