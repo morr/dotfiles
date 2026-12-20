@@ -8,6 +8,9 @@ config.scrollback_lines = 35000
 -- See https://github.com/neovim/neovim/issues/35133
 config.term = 'wezterm'
 
+-- match cmd+<letter> bindings by physical key, so they work under the Russian layout as well
+config.key_map_preference = "Physical"
+
 config.font = wezterm.font("MonacoLigaturized Nerd Font Mono")
 config.font_size = 14.0
 
