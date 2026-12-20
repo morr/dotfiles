@@ -90,8 +90,8 @@
     "thinkingMinimal": "overlay2",
     "thinkingLow": "sapphire",
     "thinkingMedium": "sky",
-    "thinkingHigh": "blue",
-    "thinkingXhigh": "lavender",
+    "thinkingHigh": "#5fbf5f",
+    "thinkingXhigh": "#5fbf5f",
     "thinkingMax": "red",
 
     "bashMode": "teal"

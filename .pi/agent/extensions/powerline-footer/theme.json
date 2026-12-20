@@ -1,7 +1,10 @@
 {
   "colors": {
     "context": "text",
-    "tokens": "text"
+    "tokens": "text",
+    "thinkingHigh": "#5fbf5f",
+    "thinkingXhigh": "#5fbf5f",
+    "thinkingMax": "#e78284"
   },
   "icons": {
     "session": "󰻾",
