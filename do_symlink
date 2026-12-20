@@ -15,18 +15,14 @@ files = %w[
   .ssh/config
   .claude/settings.json
   .claude/statusline.sh
-  .claude/CLAUDE.md
   .claude/local-patches
-  .claude/docs
   .claude/hooks
   .claude/themes
   .pi/agent/settings.json
   .pi/agent/models.json
   .pi/agent/themes
   .pi/agent/extensions
-  .pi/agent/AGENTS.md
   .mcp.json
-  .zcode/AGENTS.md
   .agents/mcp.json
   .oh-my-zsh/custom/completions/_cargo
   .oh-my-zsh/custom/completions/_worktree
@@ -48,11 +44,25 @@ def symlink(source, target)
   if File.symlink?(target) && File.readlink(target) == source
     puts "  already symlinked: #{target}"
   else
-    FileUtils.rm_f(target)
+    remove_target(target)
     FileUtils.mkdir_p(File.dirname(target))
     FileUtils.ln_s(source, target)
     puts "  symlinked: #{target} -> #{source}"
   end
+end
+
+# A real directory standing where a link belongs is replaced only when it holds
+# nothing but links (the per-skill links ~/.zcode/skills used to carry); real
+# content is never removed.
+def remove_target(target)
+  return FileUtils.rm_f(target) unless File.directory?(target) && !File.symlink?(target)
+
+  entries = Dir.children(target)
+  unless entries.all? { |entry| File.symlink?(File.join(target, entry)) }
+    raise "refusing to replace #{target}: it holds real files"
+  end
+
+  FileUtils.rm_r(target)
 end
 
 files.each do |file|
@@ -65,12 +75,17 @@ end
 
 symlink("#{current_dir}/lazygit/config.yml", "#{Dir.home}/Library/Application Support/lazygit/config.yml")
 
-# ZCode desktop skills live in the repo, symlinked into the app's skills dir
-%w[
-  zcode-sessions
-].each do |skill|
-  symlink("#{current_dir}/zcode-skills/#{skill}", "#{Dir.home}/.zcode/skills/#{skill}")
+# The instruction file and its docs are shared by both harnesses: ZCode and pi
+# each read them from their own agent dir, and ~/.agents is a real directory
+# (it holds the installed skills), so its two entries are linked one by one
+%w[.zcode/AGENTS.md .pi/agent/AGENTS.md].each do |target|
+  symlink("#{current_dir}/.agents/AGENTS.md", "#{Dir.home}/#{target}")
 end
+symlink("#{current_dir}/.agents/docs", "#{Dir.home}/.agents/docs")
+
+# ZCode-only skills live in the repo, the whole directory linked into the app's
+# skills dir (the shared ones it finds in ~/.agents/skills by itself)
+symlink("#{current_dir}/.zcode/skills", "#{Dir.home}/.zcode/skills")
 
 conf = '.gnupg/gpg.conf'
 symlink("#{current_dir}/#{conf}", "#{Dir.home}/#{conf}")
