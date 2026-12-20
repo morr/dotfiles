@@ -24,6 +24,7 @@ files = %w[
   .pi/agent/models.json
   .pi/agent/themes
   .pi/agent/extensions
+  .pi/agent/AGENTS.md
   .mcp.json
   .zcode/AGENTS.md
   .agents/mcp.json
