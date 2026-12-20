@@ -155,6 +155,10 @@ config.keys = {
     action = wezterm.action_callback(function(window, pane)
       if is_neovim_process(pane) then
         window:perform_action({ SendKey = { key = "c", mods = "ALT" } }, pane)
+      -- pi owns the mouse selection, so the terminal one is empty and CopyTo would
+      -- overwrite the clipboard with nothing; `app.message.copy` copies it instead
+      elseif is_pi_process(pane) then
+        window:perform_action({ SendKey = { key = "c", mods = "ALT" } }, pane)
       else
         window:perform_action(wezterm.action.CopyTo("Clipboard"), pane)
       end
