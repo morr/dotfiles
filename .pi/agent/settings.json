@@ -33,19 +33,24 @@
     ],
     "layout": {
       "left": [
-        "model",
-        "thinking",
+        "custom:session",
+        "custom:model_level",
         "shell_mode",
         "path",
         "git",
         "queue",
-        "custom:session",
         "custom:context",
         "cost",
         "custom:zai"
       ]
     },
     "customItems": [
+      {
+        "id": "model_level",
+        "statusKey": "model-level",
+        "position": "left",
+        "selfColorize": true
+      },
       {
         "id": "session",
         "statusKey": "session-id",
