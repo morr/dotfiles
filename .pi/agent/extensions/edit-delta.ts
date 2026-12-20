@@ -1,6 +1,7 @@
 /**
  * The edit tool's diff through delta, so it looks like `git diff` in this shell: side by side, with
- * line numbers and syntax highlighting, all as delta reads them from the git config.
+ * line numbers and syntax highlighting, all as delta reads them from the git config, but without
+ * delta's file line: the tool header already names the file.
  */
 
 import { execFileSync } from "node:child_process";
@@ -100,7 +101,7 @@ function render(patch: string, width: number, theme: Theme): string[] {
 
 function delta(patch: string, width: number): string[] | undefined {
 	try {
-		const output = execFileSync("delta", ["--width", String(width)], {
+		const output = execFileSync("delta", ["--width", String(width), "--file-style", "omit", "--file-decoration-style", "omit"], {
 			input: patch,
 			encoding: "utf8",
 			stdio: ["pipe", "pipe", "ignore"],
