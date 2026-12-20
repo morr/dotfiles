@@ -1,0 +1,18 @@
+{
+  "$schema": "https://pi.dev/schemas/mcp.schema.json",
+  "mcpServers": {
+    "artifacts": {
+      "type": "stdio",
+      "command": "/Users/morr/dotfiles/bin/mcp-artifacts",
+      "env": {
+        "ARTIFACTS_BASE_URL": "https://artifacts.spacehubstore.com"
+      }
+    },
+    "sentry": {
+      "url": "https://mcp.sentry.dev/mcp",
+      "oauth": {
+        "clientName": "pi"
+      }
+    }
+  }
+}
