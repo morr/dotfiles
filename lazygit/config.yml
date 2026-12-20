@@ -1,10 +1,9 @@
 quitOnTopLevelReturn: true
 promptToReturnFromSubprocess: false
 git:
-  pagers:
+  diffRenderers:
     - colorArg: always
-      pager: /opt/homebrew/bin/delta --dark --paging=never --side-by-side --line-numbers
-
+      command: /opt/homebrew/bin/delta --dark --paging=never --side-by-side --line-numbers
 gui:
   screenMode: half
   enlargedSideViewLocation: top
@@ -28,6 +27,5 @@ gui:
       - '#c6d0f5'
     searchingActiveBorderColor:
       - '#e5c890'
-
 authorColors:
   '*': '#babbf1'
