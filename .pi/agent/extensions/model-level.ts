@@ -1,11 +1,13 @@
 /**
- * Model name with its thinking level as one powerline item: `󰚩 GLM-5.4  low`.
- * The level is tinted per level, like the powerline's own `thinking` segment; hidden while `off`.
+ * Model name and its thinking level as two powerline items, the level right after the model:
+ * `󰚩 GLM-5.4 ·  low`. The level is tinted per level, like the powerline's own `thinking` segment;
+ * hidden while `off`.
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-const STATUS_KEY = "model-level";
+const MODEL_KEY = "model-name";
+const LEVEL_KEY = "model-level";
 const ROBOT_ICON = "\u{F06A9}";
 const BULB_ICON = "\u{F0EB}";
 
@@ -27,19 +29,15 @@ interface Ctx {
 	ui: { setStatus(key: string, text: string | undefined): void };
 }
 
-function render(ctx: Ctx): string | undefined {
-	if (!ctx.model) return undefined;
-
-	const name = ctx.model.name || ctx.model.id;
-	const model = `${MODEL_COLOR}${ROBOT_ICON}${RESET} ${MODEL_COLOR}${name}${RESET}`;
-	const level = LEVELS[ctx.thinkingLevel ?? "off"];
-	if (!level) return model;
-
-	return `${model} ${level.color}${BULB_ICON} ${level.label}${RESET}`;
-}
-
 export default function (pi: ExtensionAPI) {
-	const update = (ctx: Ctx) => ctx.ui.setStatus(STATUS_KEY, render(ctx));
+	const update = (ctx: Ctx) => {
+		const level = LEVELS[ctx.thinkingLevel ?? "off"];
+		ctx.ui.setStatus(LEVEL_KEY, level && `${level.color}${BULB_ICON} ${level.label}${RESET}`);
+		ctx.ui.setStatus(
+			MODEL_KEY,
+			ctx.model && `${MODEL_COLOR}${ROBOT_ICON}${RESET} ${MODEL_COLOR}${ctx.model.name || ctx.model.id}${RESET}`,
+		);
+	};
 
 	pi.on("session_start", async (_event, ctx) => update(ctx));
 	pi.on("model_select", async (_event, ctx) => update(ctx));
