@@ -6,6 +6,11 @@
   "modelThinkingLevels": {
     "zai/glm-5.4": "low"
   },
+  "retry": {
+    "maxRetries": 50,
+    "baseDelayMs": 2000,
+    "maxAgentDelayMs": 60000
+  },
   "theme": "catppuccin-frappe",
   "packages": [
     "npm:pi-web-access",
