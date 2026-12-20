@@ -25,7 +25,8 @@
   "fullscreenCopyOnSelect": false,
   "shellPath": "/bin/zsh",
   "powerline": {
-    "placement": "below",
+    "placement": "above",
+    "separator": "dot",
     "disabledSegments": [
       "cost",
       "context_pct",
