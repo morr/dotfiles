@@ -2,8 +2,16 @@
  * GLM Coding Plan quota for the powerline bar: the weekly credit window from
  * `GET /api/monitor/usage/quota/limit`. Z.AI sends no rate-limit headers with its responses,
  * so the monitor endpoint is the only source of these numbers; the 5-hour window still drives the refresh rate.
+ *
+ * Every pi session runs its own copy of this extension, so the numbers are shared through a file in the
+ * temporary directory: a session whose copy has expired re-reads the file first and asks Z.AI only if that
+ * is stale too, under a lock file so concurrent sessions send one request between them.
+ * The directory is macOS's own periodic cleanup: it removes a temp file nobody has touched for three days.
  */
 
+import { open, readFile, stat, unlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 const PROVIDER = "zai";
@@ -20,6 +28,11 @@ const RED_TTL_MS = 180_000;
 const ACTIVE_FAILURE_RETRY_MS = 60_000;
 const IDLE_FAILURE_RETRY_MS = 600_000;
 const REDRAW_MS = 60_000;
+
+const SHARED_DIR = tmpdir();
+const SHARED_FILE = join(SHARED_DIR, `pi-zai-quota-${process.getuid?.() ?? "user"}.json`);
+const LOCK_FILE = `${SHARED_FILE}.lock`;
+const LOCK_STALE_MS = 15_000;
 
 const RESET = "\x1b[0m";
 const QUOTA_WARN_PERCENT = 85;
@@ -64,6 +77,37 @@ interface QuotaCtx {
 let cached: { windows: Window[]; level: string; fetchedAt: number } | undefined;
 let inflight: Promise<void> | undefined;
 let lastCtx: QuotaCtx | undefined;
+
+interface SharedQuota {
+	windows: Window[];
+	level: string;
+	fetchedAt: number;
+}
+
+async function readShared(): Promise<SharedQuota | undefined> {
+	try {
+		return JSON.parse(await readFile(SHARED_FILE, "utf8")) as SharedQuota;
+	} catch {
+		return undefined;
+	}
+}
+
+async function acquireLock(): Promise<boolean> {
+	for (let attempt = 0; attempt < 2; attempt++) {
+		try {
+			const handle = await open(LOCK_FILE, "wx");
+			await handle.close();
+			return true;
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+		}
+		const lockedAt = await stat(LOCK_FILE).then((s) => s.mtimeMs, () => undefined);
+		if (lockedAt === undefined) continue;
+		if (Date.now() - lockedAt < LOCK_STALE_MS) return false;
+		await unlink(LOCK_FILE).catch(() => undefined);
+	}
+	return false;
+}
 
 function durationUntil(timestamp: number): string {
 	const minutes = Math.max(0, Math.round((timestamp - Date.now()) / 60_000));
@@ -124,9 +168,23 @@ async function refresh(ctx: QuotaCtx, force = false): Promise<void> {
 
 	inflight = (async () => {
 		try {
+			const shared = await readShared();
+			if (!force && shared && Date.now() - shared.fetchedAt < cacheTtl(shared.windows, ctx.isIdle())) {
+				cached = shared;
+				return;
+			}
 			const apiKey = await ctx.modelRegistry.getApiKeyForProvider(PROVIDER);
 			if (!apiKey) return;
-			cached = { ...(await fetchQuota(apiKey)), fetchedAt: Date.now() };
+			if (!(await acquireLock())) {
+				if (force) cached = (await readShared()) ?? cached;
+				return;
+			}
+			try {
+				cached = { ...(await fetchQuota(apiKey)), fetchedAt: Date.now() };
+				await writeFile(SHARED_FILE, JSON.stringify(cached));
+			} finally {
+				await unlink(LOCK_FILE).catch(() => undefined);
+			}
 		} catch {
 			// A failed poll keeps the previous numbers and retries after a pause instead of on every redraw.
 			if (cached) cached.fetchedAt = Date.now() - cacheTtl(cached.windows, ctx.isIdle()) + (ctx.isIdle() ? IDLE_FAILURE_RETRY_MS : ACTIVE_FAILURE_RETRY_MS);
