@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""ProxyCommand that reaches the target through the first path that answers.
+
+    ProxyCommand ssh-chain ms:22,airflow:22,%h:%p jump_proxy:2222,%h:%p
+
+A path lists every tcp hop from this machine to the target, the last hop being the
+ target itself. Comma is the separator: ssh runs a ProxyCommand through a shell, where
+">" would redirect output to a file. The paths are tried in turn: one is dead when ssh to its last jump
+ends, or when the target stays silent for SILENCE seconds after the client spoke.
+"""
+
+import os
+import select
+import shlex
+import subprocess
+import sys
+import time
+
+CONNECT_TIMEOUT = '6'
+SILENCE = 15
+DEBUG = bool(os.environ.get('SSH_CHAIN_DEBUG'))
+COMMON = [
+    '-q',
+    '-o', 'BatchMode=yes',
+    '-o', f'ConnectTimeout={CONNECT_TIMEOUT}',
+    '-o', 'ControlMaster=no',
+    '-o', 'ControlPath=none',
+]
+
+
+def note(message):
+    print(f'ssh-chain: {message}', file=sys.stderr, flush=True)
+
+
+def initial_stdin():
+    """What the client has already written: its banner and, usually, kexinit."""
+    chunks, deadline, idle = [], time.monotonic() + 0.5, 0.02
+    while time.monotonic() < deadline:
+        ready, _, _ = select.select([0], [], [], idle)
+        if not ready:
+            break
+        data = os.read(0, 65536)
+        if not data:
+            break
+        chunks.append(data)
+    return b''.join(chunks)
+
+
+def ssh_args(proxy, port, target, alias):
+    return [
+        'ssh', *COMMON,
+        *(proxy or ['-o', 'ProxyCommand=none', '-o', 'ProxyJump=none']),
+        '-p', port, '-W', target, alias,
+    ]
+
+
+def embed(chain, doubled):
+    """The chain becomes the ProxyCommand of the enclosing ssh.
+
+    Each ssh expands the placeholders of its own ProxyCommand once, so a level that is
+    not next to the outermost ssh gets its placeholders doubled one more time.
+    """
+    text = shlex.join(chain)
+    return ['-o', 'ProxyCommand=' + (text.replace('%', '%%') if doubled else text)]
+
+
+def command(path):
+    sessions, target = path.split(',')[:-1], path.split(',')[-1]
+    if not sessions:
+        raise SystemExit(f'ssh-chain: {path} has no jump host')
+    alias, port = sessions[-1].rsplit(':', 1)
+    chain = None
+    for inner_alias, inner_port in (hop.rsplit(':', 1) for hop in sessions[:-1]):
+        chain = ssh_args(embed(chain, doubled=True) if chain else None, inner_port, '%h:%p', inner_alias)
+    return ssh_args(embed(chain, doubled=False) if chain else None, port, target, alias)
+
+
+def attempt(path, pending):
+    proc = subprocess.Popen(
+        command(path), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=None if DEBUG else subprocess.DEVNULL,
+    )
+    try:
+        if pending:
+            proc.stdin.write(pending)
+            proc.stdin.flush()
+    except OSError:
+        proc.kill()
+        proc.wait()
+        return None, None
+    deadline = time.monotonic() + SILENCE
+    while proc.poll() is None:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            break
+        ready, _, _ = select.select([proc.stdout], [], [], left)
+        if ready:
+            data = os.read(proc.stdout.fileno(), 65536)
+            if data:
+                return proc, data
+            break
+    proc.kill()
+    proc.wait()
+    return None, None
+
+
+def relay(proc, first):
+    out = sys.stdout.buffer
+    out.write(first)
+    out.flush()
+    open_fds = {0, proc.stdout.fileno()}
+    while proc.stdout.fileno() in open_fds:
+        ready, _, _ = select.select(list(open_fds), [], [])
+        for fd in ready:
+            data = os.read(fd, 65536)
+            if not data:
+                if fd == 0:
+                    proc.stdin.close()
+                open_fds.discard(fd)
+            elif fd == 0:
+                proc.stdin.write(data)
+                proc.stdin.flush()
+            else:
+                out.write(data)
+                out.flush()
+
+
+def main(paths):
+    pending = initial_stdin()
+    for index, path in enumerate(paths):
+        proc, data = attempt(path, pending)
+        if proc:
+            if DEBUG:
+                note(f'{path} answers')
+            try:
+                relay(proc, data)
+            except (BrokenPipeError, OSError):
+                pass
+            finally:
+                proc.kill()
+                proc.wait()
+            return 0
+        if index + 1 < len(paths):
+            note(f'{path} is dead, trying {paths[index + 1]}')
+    note('no path answers: ' + ', '.join(paths))
+    return 255
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except BrokenPipeError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
+        sys.exit(255)
