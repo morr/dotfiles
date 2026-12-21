@@ -6,8 +6,9 @@
 
 # Патч 1: отчёт публикуется артефактом
 
-**Цель патча:** отчёт архитектурного ревью отдаётся пользователю как Claude Artifact
-(приватная хостовая страница с ссылкой), а не как HTML-файл в OS temp, открываемый `open`.
+**Цель патча:** отчёт архитектурного ревью публикуется артефактом на сервере артефактов
+(страница со ссылкой) по скиллу `artifact-builder`, а не как HTML-файл в OS temp,
+открываемый `open`. Стиль и скаффолд страницы — дефолтная дизайн-система `artifact-builder`.
 
 Наложить на: `~/.zcode/skills/improve-codebase-architecture/`
 (файлы `SKILL.md` и `HTML-REPORT.md`).
@@ -28,14 +29,12 @@
 
 - Отчёт — законченный deliverable с аудиторией; артефакт даёт ссылку, которую видно
   с любого устройства и можно расшарить, а `/tmp`-файл живёт только на этой машине.
-- **Технически апстримный HTML артефактом работать не может:** CSP артефактов режет любые
-  внешние хосты, поэтому Tailwind и Mermaid с CDN не загрузятся — страница выйдет без стилей
-  и без диаграмм. Именно поэтому патч не сводится к «вызови Artifact вместо open»:
-  Tailwind надо заменить на инлайновый CSS, а Mermaid убрать вовсе — вьюер артефактов
-  рендерит `<pre class="mermaid">` нативно.
-- Артефакт оборачивает файл в свой `<!doctype html>…<head></head><body>`, так что собственные
-  `<!DOCTYPE>`/`<html>`/`<head>`/`<body>` в файле быть не должны.
-- Артефакт рендерится в теме зрителя → палитра должна быть на CSS-переменных с dark-оверрайдами.
+- Публикация артефактов в этом окружении идёт только через `artifact-builder` (правило
+  `AGENTS.md`): он задаёт и сам документ — скаффолд дефолтной дизайн-системы, светлая и
+  тёмная темы, Mermaid на ELK. Скаффолд вырос из этого самого отчёта, так что карточка
+  кандидата ложится на его `.card` и `.badge` без собственной вёрстки.
+- Собственный скаффолд отчёта с Tailwind и Mermaid через CDN не нужен: `cdn.tailwindcss.com`
+  из этой сети мёртв, а вёрстка на утилитарных классах дублировала бы дизайн-систему.
 
 ## Правки
 
@@ -47,18 +46,18 @@
 2. Шаг 2, первые два абзаца (про temp dir и про «uses Tailwind via CDN … Mermaid via CDN»)
    заменить на:
 
-   - публикацию через инструмент `Artifact`: сначала загрузить скилл `artifact-design`,
-     затем писать self-contained HTML в скратчпад сессии
-     (`<scratchpad>/architecture-review-<timestamp>.html`, чтобы ничего не попало в репо),
-     затем `Artifact` с этим `file_path` + `description` + `favicon`;
-     сообщить пользователю URL артефакта;
-     повторный `Artifact` с тем же `file_path` передеплоивает на тот же URL — так и делать
-     правки, а не плодить новый файл;
-   - требование self-contained: CSP блокирует внешние хосты, поэтому никакого Tailwind CDN
-     и никакого импорта Mermaid — весь CSS инлайном в `<style>`, диаграммы через
-     `<pre class="mermaid">` (вьюер рендерит их сам).
+   - публикацию артефактом через `artifact-builder`: загрузить скилл по пути
+     `~/.agents/skills/artifact-builder/SKILL.md` и идти по его workflow — скаффолд и
+     formation-pass дефолтной дизайн-системы, HTML в скретч-файле, публикация через MCP
+     `artifacts`, ссылка пользователю; правки опубликованного отчёта — через его же цикл
+     обновления, а не второй артефакт;
+   - один абзац о содержимом карточек: кандидат — `.card` скаффолда с before/after-визуализацией,
+     Mermaid для графовых связей, ручные divs/SVG для остального; «Be visual».
 
-   Абзац про «Mix Mermaid with hand-crafted CSS/SVG visuals… Be visual.» сохранить.
+   Абзац про «Mix Mermaid with hand-crafted CSS/SVG visuals… Be visual.» уходит в этот пункт.
+
+4. Ссылка на `HTML-REPORT.md` в конце шага 2: «the full HTML scaffold, diagram patterns, and
+   styling guidance» → «what goes inside the cards: the card fields, the diagram patterns, the tone».
 
 3. В конце шага 2: `After the file is written` → `After the artifact is published`.
    Остаток этой строки (сам вопрос о кандидате) переписывает патч 2 — итоговый вид
@@ -67,42 +66,36 @@
 ### HTML-REPORT.md
 
 1. Вступление: вместо «single self-contained HTML file in the OS temp directory. Tailwind and
-   Mermaid both come from CDNs» — публикация через `Artifact`, **никаких внешних ресурсов**
-   (CDN-тег молча даёт страницу без стилей), CSS инлайном, Mermaid не импортируется вовсе.
-   Добавить требование загрузить `artifact-design` перед написанием файла.
+   Mermaid both come from CDNs» — публикация через `artifact-builder`, его скаффолд —
+   стартовый документ (оболочка, стили, обе темы, Mermaid на ELK), а этот файл говорит,
+   что отчёт кладёт внутрь. Требование загрузить `artifact-builder` перед написанием файла.
 
-2. Секция «Scaffold»: выкинуть `<!doctype html>`/`<html>`/`<head>`/`<body>`,
-   `<script src="https://cdn.tailwindcss.com">` и mermaid-ESM-импорт. Новый скелет:
-   `<title>` первым (короткое имя вида `Architecture review — {{repo}}`), затем инлайновый
-   `<style>` с токенами палитры на голом `:root`, dark-оверрайдами в
-   `@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { … } }`
-   **и** в `:root[data-theme="dark"]`, явным фоном на `body`; затем `<main>` с секциями
-   `header` / `#candidates` / `#top-recommendation`.
-   Оговорить, что палитра — стартовая точка, а не house style: финальную выбирает
-   проход `artifact-design`.
-   Добавить абзац про респонсивность: горизонтального скролла у body быть не должно,
-   широкое (Mermaid, длинные списки файлов, таблицы) — в контейнер с `overflow-x: auto`,
-   before/after-грид схлопывается в одну колонку на узком вьюпорте.
+2. Секция «Scaffold» → «Structure»: вместо HTML-скелета с собственной палитрой — три секции
+   внутри `<main>` скаффолда (`header` / `#candidates` / `#top-recommendation`), карточка
+   кандидата — `.card` скаффолда (number → title → badge row → `.files` → body), и правила
+   отчёта после его стилей (`.beforeafter` со схлопыванием на узком вьюпорте, `.scroll`,
+   `.seam`, `.leak`), ни одного про типографику и цвет. Абзац про респонсивность сохранить:
+   горизонтального скролла у body быть не должно, широкое — в контейнер с `overflow-x: auto`.
 
 3. Везде заменить утилитарные классы Tailwind на собственные семантические классы,
-   объявленные в том же `<style>`: `.card`, `.files`, `.badge`, `.label`, `.adr`,
-   `.beforeafter`, `.scroll` (плюс сохранённые из апстрима `.seam`, `.leak`, `.deep`).
-   Затронуты: «Candidate card» (`font-mono text-sm` → `.files`,
+   объявленные после стилей скаффолда: `.card`, `.files`, `.badge`, `.label` берутся у скаффолда
+   как есть (бейджи emerald / amber / slate — ровно Strong / Worth exploring / Speculative),
+   отчёт добавляет только `.adr`, `.beforeafter`, `.scroll` (плюс сохранённые из апстрима
+   `.seam`, `.leak`, `.deep`). Затронуты: «Candidate card» (`font-mono text-sm` → `.files`,
    `amber-tinted box` → `.adr`), «Cross-section» (`h-12 border-l-4` → описание словами),
    «Style guidance» (`text-xs uppercase tracking-wider` → `.label`).
 
-4. Пример Mermaid: убрать обёртку из Tailwind-классов, оставить `<div class="card scroll">`.
-   Пояснить, что скрипта и импорта нет, а тему задавать директивой первой строкой самой
-   диаграммы — `%%{init: {'theme':'neutral'}}%%` — потому что `mermaid.initialize()` вызвать
-   негде; цвета `classDef` должны читаться и на светлом, и на тёмном фоне.
+4. Пример Mermaid: убрать обёртку из Tailwind-классов, оставить `<div class="figure scroll">`
+   (пластина `.figure` скаффолда) и убрать директиву `%%{init: …}%%`: тему и раскладку задаёт
+   `mermaid.initialize()` скаффолда. Цвета `classDef` должны читаться и на светлом, и на тёмном фоне.
 
 5. «Hand-built boxes-and-arrows»: добавить, что stroke/fill берутся из CSS-переменных
    (`stroke: var(--ink)`), а не литеральные `black`/`#000`.
 
 6. «Style guidance»: пункт «The only scripts are the Tailwind CDN and the Mermaid ESM import»
-   заменить на «страница статична, никаких скриптов, шрифтов и картинок с внешних хостов»;
-   добавить, что картинка при необходимости встраивается `data:`-URI, а вся страница
-   должна остаться под 16 MB.
+   заменить на «типографика, цвет и отступы — скаффолда, отчёт их не меняет и держит свой
+   цветовой бюджет: красный только в диаграммах, как утечка»; добавить, что нужная картинка
+   сначала загружается в хранилище артефактов и встраивается своим URL (шаг 4 `artifact-builder`).
 
 Секции «Header», «Top recommendation», «Tone» и словарь терминов апстрима не трогать.
 
@@ -112,8 +105,9 @@
 grep -rn -E 'cdn\.tailwindcss|cdn\.jsdelivr|TMPDIR|xdg-open' ~/.zcode/skills/improve-codebase-architecture/
 ```
 
-Должно быть пусто. Плюс в `SKILL.md` должны встречаться `Artifact`, `artifact-design`
-и `scratchpad`, а в `HTML-REPORT.md` — `<pre class="mermaid">` без `<script>`.
+Должно быть пусто, и ни в одном из двух файлов не должно быть инструмента `Artifact`,
+`artifact-design`, `CSP`, `viewer`. Плюс в `SKILL.md` должны встречаться `artifact-builder`
+и `artifacts`, а в `HTML-REPORT.md` — `<pre class="mermaid">` внутри `.figure`.
 
 ---
 

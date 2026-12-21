@@ -36,9 +36,9 @@ Apply the **deletion test** to anything you suspect is shallow: would deleting i
 
 ### 2. Present candidates as an HTML report
 
-Publish the report as a Claude **Artifact**. Load the `artifact-design` skill first, then write a self-contained HTML file into the session scratchpad (`<scratchpad>/architecture-review-<timestamp>.html`, so nothing lands in the repo) and call the `Artifact` tool with that `file_path`, a one-sentence `description` and a `favicon`. Tell the user the artifact URL. A second `Artifact` call with the same `file_path` redeploys to the same URL — that is how you make edits, not by writing another file.
+Publish the report as an artifact: load the `artifact-builder` skill (`~/.agents/skills/artifact-builder/SKILL.md`) and follow its workflow — its default design's scaffold and formation pass, the HTML authored in a scratch file, published through the `artifacts` MCP, the link given to the user. Edits to a published report go through that skill's update loop, not a second artifact.
 
-The page has to be **self-contained**: the artifact CSP blocks external hosts, so no Tailwind CDN and no Mermaid import — all CSS inline in a `<style>` block, diagrams as `<pre class="mermaid">` (the artifact viewer renders them itself). Mix Mermaid with hand-crafted CSS/SVG visuals: use Mermaid when relationships are graph-shaped (call graphs, dependencies, sequences), and hand-built divs/SVG when you want something more editorial (mass diagrams, cross-sections, collapse animations). Each candidate gets a **before/after visualisation**. Be visual.
+Each candidate is one of the scaffold's `.card`s with a **before/after visualisation**: Mermaid where relationships are graph-shaped (call graphs, dependencies, sequences), hand-built divs and inline SVG for the more editorial visuals (mass diagrams, cross-sections, collapse animations). Be visual.
 
 For each candidate, render a card with:
 
@@ -53,7 +53,7 @@ End the report with a **Top recommendation** section: which candidate you'd tack
 
 **Use GLOSSARY.md vocabulary for the domain, and the vocabulary of `references/codebase-design/` for the architecture.** If `GLOSSARY.md` defines "Order," talk about "the Order intake module," not "the FooBarHandler," and not "the Order service."
 
-See [HTML-REPORT.md](HTML-REPORT.md) for the full HTML scaffold, diagram patterns, and styling guidance.
+See [HTML-REPORT.md](HTML-REPORT.md) for what goes inside the cards: the card fields, the diagram patterns, the tone.
 
 Do NOT propose interfaces yet. After the artifact is published, ask which candidate to explore through `AskUserQuestion`: one question, one option per candidate, `label` the candidate's short name, `description` its recommendation strength and the reason. The Top recommendation goes first, marked `(Recommended)`.
 

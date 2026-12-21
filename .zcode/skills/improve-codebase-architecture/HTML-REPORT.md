@@ -1,57 +1,24 @@
 # HTML Report Format
 
-The architectural review is published as a single self-contained HTML page through the `Artifact` tool. **No external resources at all**: the artifact CSP blocks other hosts silently, so a CDN tag doesn't fail loudly — it just gives you a page without styles. All CSS goes inline in a `<style>` block, and Mermaid isn't imported at all: the viewer renders `<pre class="mermaid">` natively. Mermaid handles graph-shaped diagrams reliably; hand-built divs and inline SVG handle the more editorial visuals (mass diagrams, cross-sections). Mix the two: don't lean on Mermaid for everything, it'll start to look generic.
+The architectural review is published as an artifact through the `artifact-builder` skill: its default design's scaffold is the starting document — the page shell, the styles, the light and dark themes, Mermaid on the ELK layout — and this file says what the report puts inside it. Load `artifact-builder` before writing the file.
 
-Load the `artifact-design` skill before writing the file.
+Mermaid handles graph-shaped diagrams reliably; hand-built divs and inline SVG handle the more editorial visuals (mass diagrams, cross-sections). Mix the two: don't lean on Mermaid for everything, it'll start to look generic.
 
-## Scaffold
+## Structure
 
-The artifact wraps the file in its own `<!doctype html>…<head></head><body>`, so the file carries no `<!DOCTYPE>`, `<html>`, `<head>` or `<body>` tags of its own — `<title>` and `<style>` go straight at the top.
+The scaffold's `<main>` carries three sections: `header`, `#candidates`, `#top-recommendation`.
 
-```html
-<title>Architecture review — {{repo}}</title>
-<style>
-  :root {
-    --bg: #fafaf9;
-    --surface: #ffffff;
-    --ink: #0f172a;
-    --muted: #64748b;
-    --line: #e2e8f0;
-    --accent: #059669;
-    --warn: #b45309;
-    --leak: #dc2626;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      --bg: #0b1120; --surface: #131c2e; --ink: #e8eef8; --muted: #94a3b8;
-      --line: #26334a; --accent: #34d399; --warn: #fbbf24; --leak: #f87171;
-    }
-  }
-  :root[data-theme="dark"] {
-    --bg: #0b1120; --surface: #131c2e; --ink: #e8eef8; --muted: #94a3b8;
-    --line: #26334a; --accent: #34d399; --warn: #fbbf24; --leak: #f87171;
-  }
-  body { background: var(--bg); color: var(--ink); }
-  main { max-width: 64rem; margin: 0 auto; padding: 3rem 1.5rem; }
-  .card { background: var(--surface); border: 1px solid var(--line); border-radius: .5rem; padding: 1rem; }
-  .files { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .875rem; color: var(--muted); }
-  .badge { display: inline-block; padding: .125rem .5rem; border-radius: 999px; font-size: .75rem; }
-  .label { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
-  .beforeafter { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
-  @media (max-width: 40rem) { .beforeafter { grid-template-columns: 1fr; } }
-  .scroll { overflow-x: auto; }
-  .seam { stroke-dasharray: 4 4; }
-  .leak { stroke: var(--leak); }
-  .deep { background: linear-gradient(135deg, #0f172a, #1e293b); }
-</style>
-<main>
-  <header>...</header>
-  <section id="candidates">...</section>
-  <section id="top-recommendation">...</section>
-</main>
+A candidate is the scaffold's `.card` — number → title → badge row → `.files` → body — and the body carries the before/after visualisation and the fields below.
+
+The report adds a few rules of its own after the scaffold's stylesheet, none of them for type or colour:
+
+```css
+.beforeafter { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+@media (max-width: 40rem) { .beforeafter { grid-template-columns: 1fr; } }
+.scroll { overflow-x: auto; }
+.seam { stroke-dasharray: 4 4; }
+.leak { stroke: var(--leak); }
 ```
-
-The palette above is a starting point, not a house style — the final one comes out of the `artifact-design` pass.
 
 **Responsive.** The body must never scroll horizontally: anything wide (Mermaid, long file lists, tables) sits in a container with `overflow-x: auto` (`.scroll`), and the before/after grid collapses to a single column on a narrow viewport.
 
@@ -62,8 +29,6 @@ Repo name, date, and a compact legend: solid box = module, dashed line = seam, r
 ## Candidate card
 
 The diagrams carry the weight. Prose is sparse, plain, and uses the glossary terms (from the `codebase-design` reference) without ceremony.
-
-Each candidate is one `<article class="card">`:
 
 - **Title**: short, names the deepening (e.g. "Collapse the Order intake pipeline").
 - **Badge row**: recommendation strength (`Strong` = emerald, `Worth exploring` = amber, `Speculative` = slate) as a `.badge`, plus a tag for the dependency category (`in-process`, `local-substitutable`, `ports & adapters`, `mock`).
@@ -81,12 +46,11 @@ Pick the pattern that fits the candidate. Mix them. Don't make every diagram loo
 
 ### Mermaid graph (the workhorse for dependencies / call flow)
 
-Use a Mermaid `flowchart` or `graph` when the point is "X calls Y calls Z, and look at the mess." Wrap it in a `.card` so it doesn't feel parachuted in. Style with classDef to colour leakage edges red and the deep module dark. Sequence diagrams work well for "before: 6 round-trips; after: 1."
+Use a Mermaid `flowchart` or `graph` when the point is "X calls Y calls Z, and look at the mess." Set it on the scaffold's `.figure` plate so it doesn't feel parachuted in. Style with classDef to colour leakage edges red and the deep module dark. Sequence diagrams work well for "before: 6 round-trips; after: 1."
 
 ```html
-<div class="card scroll">
+<div class="figure scroll">
   <pre class="mermaid">
-    %%{init: {'theme':'neutral'}}%%
     flowchart LR
       A[OrderHandler] --> B[OrderValidator]
       B --> C[OrderRepo]
@@ -97,7 +61,7 @@ Use a Mermaid `flowchart` or `graph` when the point is "X calls Y calls Z, and l
 </div>
 ```
 
-There is no script and no import: the viewer renders the block itself, so `mermaid.initialize()` has nowhere to be called — set the theme with the `%%{init: …}%%` directive on the diagram's own first line instead. `classDef` colours have to read on both a light and a dark background.
+The scaffold's own `mermaid.initialize()` sets the theme and layout, so the diagram source carries no `%%{init: …}%%` directive. `classDef` colours have to read on both a light and a dark background.
 
 ### Hand-built boxes-and-arrows (when Mermaid's layout fights you)
 
@@ -117,11 +81,10 @@ Before: a tree of function calls rendered as nested boxes. After: the same tree 
 
 ## Style guidance
 
-- Lean editorial, not corporate-dashboard. Generous whitespace. Serif optional for headings (a serif stack works well with the stone/slate palette).
-- Colour sparingly: one accent (emerald or indigo) plus red for leakage and amber for warnings.
+- Type, colour and spacing are the scaffold's: the report changes none of them and keeps to its colour budget — red only inside diagrams, as leakage.
 - Keep diagrams ~320px tall so before/after sits comfortably side by side without scrolling.
 - Use the `.label` style for module labels inside diagrams, so they read as schematic, not as UI.
-- The page is static: no scripts, no fonts and no images from external hosts. An image that's genuinely needed is embedded as a `data:` URI, and the whole page stays under 16 MB.
+- An image that's genuinely needed is uploaded to the artifact storage first and embedded by its URL — `artifact-builder`, step 4.
 
 ## Top recommendation section
 
