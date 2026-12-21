@@ -1,0 +1,28 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|replace_all",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash /Users/morr/dotfiles/bin/skill-gate.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Read|Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash /Users/morr/dotfiles/bin/skill-gate-record.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -14,6 +14,7 @@ files = %w[
   .tool-versions
   .ssh/config
   .pi/agent/settings.json
+  .pi/agent/hooks.json
   .pi/agent/models.json
   .pi/agent/themes
   .pi/agent/extensions
@@ -86,6 +87,7 @@ symlink("#{current_dir}/.zcode/skills", "#{Dir.home}/.zcode/skills")
 # so the skill is linked into it one by one
 symlink("#{current_dir}/.agents/skills/code-review", "#{Dir.home}/.agents/skills/code-review")
 symlink("#{current_dir}/.agents/skills/domain-modeling", "#{Dir.home}/.agents/skills/domain-modeling")
+symlink("#{current_dir}/.agents/references", "#{Dir.home}/.agents/references")
 
 conf = '.gnupg/gpg.conf'
 symlink("#{current_dir}/#{conf}", "#{Dir.home}/#{conf}")

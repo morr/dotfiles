@@ -18,11 +18,12 @@
     "npm:pi-simplify",
     "npm:pi-powerline-footer",
     "npm:@tintinweb/pi-subagents",
-    "npm:@dpaluy/pi-browser"
+    "npm:@dpaluy/pi-browser",
+    "npm:@cheetahbyte/pi-hooks"
   ],
   "hideThinkingBlock": true,
   "fullscreenWheelScrollLines": 3,
-  "fullscreenCopyOnSelect": true,
+  "fullscreenCopyOnSelect": false,
   "shellPath": "/bin/zsh",
   "powerline": {
     "placement": "above",
