@@ -1,6 +1,6 @@
 ---
 name: zcode-harness
-description: "The mechanics of a ZCode session: other sessions by id (zcode-sessions MCP), images (Read returns a CDN link, analyze_image reads it), deferred tools (DeferredToolCall shape), reasoning-level arguments of the spawn tools, worktree entry by cd, the in-app browser's load waits, Figma MCP. Use in a ZCode session whenever the task touches another session, an image, a deferred tool, a worktree, the in-app browser or Figma."
+description: "The mechanics of a ZCode session that differ from pi: other sessions by id, images, deferred tools, the reasoning-level arguments of the spawn tools, worktree entry by cd, the in-app browser, Figma MCP. Use in a ZCode session whenever the task touches any of them."
 ---
 
 # ZCode harness

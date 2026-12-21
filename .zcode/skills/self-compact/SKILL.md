@@ -1,6 +1,6 @@
 ---
 name: self-compact
-description: Hand the user a ready-to-paste `/compact <handoff>` command for this session. `/compact` is a client command the agent cannot run itself — a self-queued one is read as plain text (cli 0.18.3+) — so the skill writes the handoff and returns it in a single code block for the user to paste. Triggers — `/self-compact`, «закомпакть сессию», «ужми контекст сессии и продолжай работу», «контекст раздулся — сократи его». Use when the user asks to compact a long-running session's context.
+description: Hand the user a ready-to-paste `/compact <handoff>` command for this session. Use when the user asks to compact a long-running session's context or invokes /self-compact.
 ---
 
 # self-compact

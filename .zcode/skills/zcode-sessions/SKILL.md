@@ -1,6 +1,6 @@
 ---
 name: zcode-sessions
-description: Work with ZCode sessions by id or title — inspect what happened in a past session (metadata, user inputs, transcript with tool calls, search), list/find sessions, and rename a session. Triggers — «посмотри сессию …», «что случилось в сессии …», «почему сессия … не смогла …», «найди сессию …», «переименуй сессию», «назови эту сессию …», "rename this session". Use whenever a session id (`session_<hex>`) or the word «сессия» in a ZCode context comes up.
+description: Work with ZCode sessions by id or title — inspect what happened in a past session, list and find sessions, rename one. Use whenever a ZCode session id (`session_<hex>`) or the word «сессия» comes up in a ZCode context.
 ---
 
 # zcode-sessions

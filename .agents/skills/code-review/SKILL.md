@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: "Review the changes since a fixed point (commit, branch, tag, or merge-base) along three axes — Standards (the repo's documented coding standards), Spec (the originating issue/spec plus the decisions recorded in the PR description) and Guidelines (the detections of the repo's `code-guidelines` catalog, where it has one). Runs the reviews in parallel sub-agents, then walks the findings one by one for a fix / don't-fix resolution from the user. Optional args, any order: the review point (asked for when omitted), the model keyword (`glm-5.4` | `glm-5.3-flash`), the decision mode (`manual` | `auto`), `worktree:<branch>`. Ends by committing the fixes, then pushing and updating the PR description when the branch has a PR. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to \"review since X\"."
+description: "Review the changes since a fixed point (commit, branch, tag, or merge-base) along three axes — Standards (the repo's documented coding standards), Spec (the originating issue plus the decisions recorded in the PR description) and Guidelines (the detections of the repo's `code-guidelines` catalog, where it has one) — in parallel sub-agents, then walk the findings one by one for a fix / don't-fix resolution from the user. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to \"review since X\"."
 ---
 
 Three-axis review of the diff between `HEAD` and a fixed point the user supplies:
