@@ -9,7 +9,7 @@
 **Цель патча:** отчёт архитектурного ревью отдаётся пользователю как Claude Artifact
 (приватная хостовая страница с ссылкой), а не как HTML-файл в OS temp, открываемый `open`.
 
-Наложить на: `~/.agents/skills/improve-codebase-architecture/`
+Наложить на: `~/.zcode/skills/improve-codebase-architecture/`
 (файлы `SKILL.md` и `HTML-REPORT.md`).
 
 ## Что делает апстрим
@@ -109,7 +109,7 @@
 ## Проверка
 
 ```sh
-grep -rn -E 'cdn\.tailwindcss|cdn\.jsdelivr|TMPDIR|xdg-open' ~/.agents/skills/improve-codebase-architecture/
+grep -rn -E 'cdn\.tailwindcss|cdn\.jsdelivr|TMPDIR|xdg-open' ~/.zcode/skills/improve-codebase-architecture/
 ```
 
 Должно быть пусто. Плюс в `SKILL.md` должны встречаться `Artifact`, `artifact-design`
@@ -122,7 +122,7 @@ grep -rn -E 'cdn\.tailwindcss|cdn\.jsdelivr|TMPDIR|xdg-open' ~/.agents/skills/im
 **Цель патча:** решения на шаге выбора кандидата и во всём grilling-цикле собираются
 инструментом `AskUserQuestion`, а не текстовым списком `❓ Q1 / ➡️`.
 
-Наложить на: `~/.agents/skills/improve-codebase-architecture/SKILL.md`.
+Наложить на: `~/.zcode/skills/improve-codebase-architecture/SKILL.md`.
 
 ## Что делает апстрим
 
@@ -171,8 +171,8 @@ Top recommendation первым с пометкой `(Recommended)`.
 ## Проверка
 
 ```sh
-grep -n 'AskUserQuestion' ~/.agents/skills/improve-codebase-architecture/SKILL.md
-grep -n '❓\|➡️' ~/.agents/skills/improve-codebase-architecture/SKILL.md
+grep -n 'AskUserQuestion' ~/.zcode/skills/improve-codebase-architecture/SKILL.md
+grep -n '❓\|➡️' ~/.zcode/skills/improve-codebase-architecture/SKILL.md
 ```
 
 Первый должен дать совпадения в шагах 2 и 3. Второй — ровно две строки, и обе описывают
@@ -187,7 +187,7 @@ grep -n '❓\|➡️' ~/.agents/skills/improve-codebase-architecture/SKILL.md
 
 **Цель патча:** ADR не используется, скилл нигде про него не говорит.
 
-Наложить на: `~/.agents/skills/improve-codebase-architecture/SKILL.md` и `HTML-REPORT.md`.
+Наложить на: `~/.zcode/skills/improve-codebase-architecture/SKILL.md` и `HTML-REPORT.md`.
 
 ## Что делает апстрим
 
@@ -208,7 +208,7 @@ grep -n '❓\|➡️' ~/.agents/skills/improve-codebase-architecture/SKILL.md
 ## Проверка
 
 ```sh
-grep -rn -w -E 'ADR|ADRs' ~/.agents/skills/improve-codebase-architecture/
+grep -rn -w -E 'ADR|ADRs' ~/.zcode/skills/improve-codebase-architecture/
 ```
 
 Должно быть пусто.
@@ -229,8 +229,9 @@ grep -rn -w -E 'ADR|ADRs' ~/.agents/skills/improve-codebase-architecture/
 - каталоги перенесены в `references/codebase-design/` и `references/grilling/` целиком,
   со своими `agents/`, `DEEPENING.md`, `DESIGN-IT-TWICE.md`; фронматтер в них остался — он инертен;
 - `SKILL.md`: шаг 1 — «Read `references/codebase-design/SKILL.md` for the architecture
-  vocabulary»; шаг 3 — «read `references/grilling/SKILL.md` and call the Skill tool for
-  `domain-modeling`» (он остаётся скиллом: его зовёт и `pr-description-compose`);
+  vocabulary»; шаг 3 — «read `references/grilling/SKILL.md` and read
+  `~/.agents/references/domain-modeling/SKILL.md`» (справочник вне каталогов скиллов:
+  его читают по пути, а не через Skill tool);
   ссылка в правиле о словаре терминов; пункт про design-it-twice называет оба файла;
 - `HTML-REPORT.md`: «the `codebase-design` skill» → «the `codebase-design` reference».
 
@@ -242,6 +243,6 @@ grep -rn -w -E 'ADR|ADRs' ~/.agents/skills/improve-codebase-architecture/
 ```sh
 [ -e ~/.agents/skills/codebase-design ] && echo "still a skill" || echo "codebase-design: moved"
 [ -e ~/.agents/skills/grilling ] && echo "still a skill" || echo "grilling: moved"
-ls ~/.agents/skills/improve-codebase-architecture/references    # codebase-design grilling
-grep -n 'references/' ~/.agents/skills/improve-codebase-architecture/SKILL.md
+ls ~/.zcode/skills/improve-codebase-architecture/references    # codebase-design grilling
+grep -n 'references/' ~/.zcode/skills/improve-codebase-architecture/SKILL.md
 ```

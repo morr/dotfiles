@@ -1,7 +1,8 @@
 # Локальные патчи скиллов
 
-Здесь лежат инструкции по повторному наложению правок на скиллы из `~/.agents/skills/`,
-которые **устанавливаются из внешнего источника** и потому затираются при обновлении.
+Здесь лежат инструкции по повторному наложению правок на скиллы и справочники, **взятые
+из внешнего источника** и версионируемые в этом репозитории: при обновлении до нового апстрима
+правки накладываются заново.
 
 Один файл = один пропатченный скилл, имя файла = имя скилла.
 
@@ -19,7 +20,7 @@
 После обновления/переустановки скилла из первоисточника:
 
 > Перечитай `~/.agents/local-patches/<имя-скилла>.md` и наложи описанный там патч заново
-> на `~/.agents/skills/<имя-скилла>/`.
+> на каталог, указанный в шапке файла патча («Наложить на: …»).
 
 Если апстрим изменился настолько, что патч не ложится дословно — примени его по смыслу
 и обнови сам файл патча под новый апстрим.
@@ -32,7 +33,7 @@
 
 ```sh
 git clone --depth 1 https://github.com/mattpocock/skills.git /tmp/upstream-skills
-diff -u /tmp/upstream-skills/skills/engineering/<имя>/SKILL.md ~/.agents/skills/<имя>/SKILL.md
+diff -u <апстрим>/<имя>/SKILL.md <каталог из шапки файла патча>/SKILL.md
 ```
 
 Дальше по этому диффу: каждый его кусок должен быть описан в «Правках» — и в том порядке,
@@ -48,6 +49,8 @@ diff -u /tmp/upstream-skills/skills/engineering/<имя>/SKILL.md ~/.agents/skil
 
 ## Где что лежит
 
-- `code-review`, `domain-modeling` и `improve-codebase-architecture` — сами скиллы в `.agents/skills/`, в `~/.agents/skills/` симлинки.
+- `code-review` — сам скилл в `.agents/skills/`, в `~/.agents/skills/` симлинк.
+- `improve-codebase-architecture` — скилл только для ZCode в `.zcode/skills/`.
+- `domain-modeling` — справочник в `.agents/references/`: ни pi, ни ZCode не показывают его в списке, его читают по пути `~/.agents/references/domain-modeling/SKILL.md` — `pr-description-compose` за форматом записи глоссария и `improve-codebase-architecture` в цикле grilling.
 - `codebase-design` и `grilling` — не скиллы, а справочники внутри `improve-codebase-architecture/references/`: их читает только он.
 - `writing-for-agents` — в `.agents/references/`, вне каталогов скиллов: ни pi, ни ZCode не показывают его в списке, вместо этого шлюз требует прочитать его перед правкой любого скилла, `AGENTS.md` или файла агента. Скрипты шлюза — `bin/skill-gate.sh` и `bin/skill-gate-record.sh`, подключены в `.pi/agent/hooks.json` (пакет `@cheetahbyte/pi-hooks`) и в `hooks.events` файла `~/.zcode/cli/config.json`.
