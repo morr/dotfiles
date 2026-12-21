@@ -13,11 +13,6 @@ files = %w[
   .asdfrc
   .tool-versions
   .ssh/config
-  .claude/settings.json
-  .claude/statusline.sh
-  .claude/local-patches
-  .claude/hooks
-  .claude/themes
   .pi/agent/settings.json
   .pi/agent/models.json
   .pi/agent/themes
