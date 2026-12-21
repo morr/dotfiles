@@ -109,6 +109,15 @@ cask 'toptracker'
 cask 'loop'
 cask 'inkscape'
 
+# wezterm@nightly is installed, but /Applications/WezTerm.app is built from source:
+# the stock build spends ~95% of the GUI thread recomputing tab titles when a title
+# animates (the pi titlebar spinner), PR #8356 fixes it and is not merged yet.
+# Kept commented so that `brew bundle` doesn't replace it; `brew upgrade
+# --cask wezterm@nightly` would. Rebuild with `wezterm-from-source` (dotfiles/bin).
+# `wezterm-from-source --check` tells when the installed nightly has #8356 merged:
+# then uncomment the cask and reinstall it instead.
+# cask 'wezterm@nightly'
+
 # cask 'google-chrome'
 # cask 'skype'
 # cask 'steam'

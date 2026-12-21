@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# Build WezTerm from source and install it to /Applications/WezTerm.app.
+#
+# Why: the stock build recomputes the tab bar on every pane title change, and each
+# `format-tab-title` call converts the whole Config to Lua from scratch. A title that
+# animates (the pi titlebar spinner, 12.5 changes/s per session) pins the GUI thread at
+# 100% CPU once a few sessions work at once. PR #8356 prepares those arguments once per
+# rebuild and brought the recomputation from ~95% of the main thread down to ~3%.
+# Until that PR is merged into a released build, WezTerm is built from its commit.
+#
+# `brew upgrade --cask wezterm@nightly` overwrites /Applications/WezTerm.app with the
+# stock build: rerun this script afterwards. Homebrew's symlinks (/opt/homebrew/bin/wezterm*)
+# point into the app bundle, so the CLI follows along.
+#
+# Usage: wezterm-from-source [ref] [--force]
+#        wezterm-from-source --check
+#   ref     branch, tag, commit or refs/pull/N/head to build (default: PR #8356)
+#   --force quit the running WezTerm without asking; all its panes are terminated
+#   --check tell whether the installed WezTerm already has the fix and the source
+#           build can be dropped; builds nothing
+set -euo pipefail
+
+pull=8356
+src="${WEZTERM_SRC:-$HOME/develop/src/wezterm}"
+
+# The manual build can go once two things hold at once: the PR is merged into main,
+# and the commit of the installed build has that merge in its history (a merged PR
+# doesn't help while the installed nightly predates it).
+check_merged() {
+	installed="$(wezterm --version | awk '{print $2}')"
+	installed_sha="${installed##*-}"
+	if ! command -v gh >/dev/null; then
+		echo "gh is needed to read the PR state" >&2
+		exit 1
+	fi
+
+	pr="$(gh api "repos/wezterm/wezterm/pulls/$pull" 2>/dev/null)"
+	state="$(jq -r .state <<<"$pr")"
+	merge_sha="$(jq -r .merge_commit_sha <<<"$pr")"
+	merged_at="$(jq -r .merged_at <<<"$pr")"
+
+	if [ "$state" != closed ] || [ "$merged_at" = null ]; then
+		echo "PR #$pull is not merged ($state): keep the source build."
+		echo "https://github.com/wezterm/wezterm/pull/$pull"
+		exit 2
+	fi
+
+	[ -d "$src/.git" ] || git clone --quiet --filter=blob:none --no-checkout https://github.com/wezterm/wezterm.git "$src"
+	git -C "$src" fetch --quiet origin "$merge_sha"
+	if ! git -C "$src" cat-file -e "$installed_sha^{commit}" 2>/dev/null \
+		&& ! git -C "$src" fetch --quiet origin "$installed_sha" 2>/dev/null \
+		&& ! git -C "$src" cat-file -e "$installed_sha^{commit}" 2>/dev/null; then
+		echo "PR #$pull is merged ($merged_at), but commit $installed_sha of installed $installed"
+		echo "is not reachable in the upstream repo: it is a build of a pull request branch."
+		echo "Upgrade the cask instead of rebuilding: brew upgrade --cask wezterm@nightly"
+		exit 3
+	fi
+	if git -C "$src" merge-base --is-ancestor "$merge_sha" "$installed_sha" \
+		|| git -C "$src" log --oneline "-n 1" --grep="(#$pull)" "$installed_sha" | grep -q .; then
+		echo "Installed $installed has the fix from PR #$pull (merged $merged_at)."
+		echo "The source build can be dropped: uncomment cask 'wezterm@nightly' in the Brewfile"
+		echo "and run: brew reinstall --cask wezterm@nightly"
+		exit 0
+	fi
+
+	echo "PR #$pull is merged ($merged_at), but installed $installed predates it."
+	echo "Upgrade the cask instead of rebuilding: brew upgrade --cask wezterm@nightly"
+	exit 3
+}
+
+if [ "${1:-}" = --check ]; then
+	check_merged
+fi
+
+ref="${1:-refs/pull/$pull/head}"
+force="${2:-}"
+app_dir="/Applications"
+dist="$src/dist"
+
+bins=(wezterm wezterm-mux-server wezterm-gui strip-ansi-escapes)
+
+if [ ! -d "$src/.git" ]; then
+	echo "cloning wezterm to $src"
+	mkdir -p "$(dirname "$src")"
+	git clone --quiet --filter=blob:none --no-checkout https://github.com/wezterm/wezterm.git "$src"
+fi
+cd "$src"
+
+echo "checking out $ref"
+git fetch --quiet origin "$ref"
+git checkout --quiet --detach FETCH_HEAD
+git log --oneline -1
+
+echo "building (release)"
+MACOSX_DEPLOYMENT_TARGET=10.12 CARGO_INCREMENTAL=0 \
+	cargo build --release $(printf -- '-p %s ' "${bins[@]}")
+
+# Same layout as ci/deploy.sh: the skeleton bundle, binaries and shell integration.
+rm -rf "$dist/WezTerm.app"
+mkdir -p "$dist"
+cp -R assets/macos/WezTerm.app "$dist/"
+built="$dist/WezTerm.app"
+mkdir -p "$built/Contents/MacOS" "$built/Contents/Resources"
+cp -r assets/shell-integration/* "$built/Contents/Resources"
+cp -r assets/shell-completion "$built/Contents/Resources"
+tic -xe wezterm -o "$built/Contents/Resources/terminfo" termwiz/data/wezterm.terminfo
+for bin in "${bins[@]}"; do
+	cp "target/release/$bin" "$built/Contents/MacOS/$bin"
+done
+codesign --force --deep --entitlements ci/macos-entitlement.plist -s - "$built"
+"$built/Contents/MacOS/wezterm" --version
+
+if pgrep -x wezterm-gui >/dev/null; then
+	if [ -z "$force" ]; then
+		panes="$(wezterm cli list 2>/dev/null | tail -n +2 | wc -l | tr -d ' ')"
+		echo "WezTerm is running: $panes pane(s) will be terminated. Continue? [y/N]"
+		read -r answer
+		[ "$answer" = y ] || { echo "aborted; the build is in $built"; exit 1; }
+	fi
+	pkill -x wezterm-gui
+	for _ in $(seq 1 20); do pgrep -x wezterm-gui >/dev/null || break; sleep 0.5; done
+fi
+
+if [ -d "$app_dir/WezTerm.app" ]; then
+	previous="$(readlink "$app_dir/WezTerm.app" || echo "$app_dir/WezTerm.app")"
+	[ -d "$previous" ] && mv "$previous" "$dist/WezTerm-previous-$(date +%Y%m%d-%H%M%S).app"
+fi
+cp -R "$built" "$app_dir/WezTerm.app"
+open -a WezTerm
+echo "installed: $("$app_dir/WezTerm.app/Contents/MacOS/wezterm" --version)"
