@@ -77,6 +77,7 @@ symlink("#{current_dir}/lazygit/config.yml", "#{Dir.home}/Library/Application Su
   symlink("#{current_dir}/.agents/AGENTS.md", "#{Dir.home}/#{target}")
 end
 symlink("#{current_dir}/.agents/docs", "#{Dir.home}/.agents/docs")
+symlink("#{current_dir}/.agents/local-patches", "#{Dir.home}/.agents/local-patches")
 
 # ZCode-only skills live in the repo, the whole directory linked into the app's
 # skills dir (the shared ones it finds in ~/.agents/skills by itself)
