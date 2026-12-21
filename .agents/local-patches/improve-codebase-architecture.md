@@ -212,3 +212,36 @@ grep -rn -w -E 'ADR|ADRs' ~/.agents/skills/improve-codebase-architecture/
 ```
 
 Должно быть пусто.
+
+## Перенос справочников
+
+**Что делает апстрим:** `codebase-design` и `grilling` — отдельные скиллы того же апстрима;
+`improve-codebase-architecture` зовёт их инструментом `Skill` (шаги 1 и 3) и в тексте
+отчёта называет их скиллами.
+
+**Почему это меняем:** ни один другой скилл их не загружает, сами они не вызываются.
+Как скиллы они платили описанием в списке каждой сессии pi, а в pi нет инструмента `Skill` —
+вызов превращался бы в чтение файла по пути. Справочник внутри скилла делает это чтение
+естественным: относительный путь, как у `HTML-REPORT.md`.
+
+**Правки:**
+
+- каталоги перенесены в `references/codebase-design/` и `references/grilling/` целиком,
+  со своими `agents/`, `DEEPENING.md`, `DESIGN-IT-TWICE.md`; фронматтер в них остался — он инертен;
+- `SKILL.md`: шаг 1 — «Read `references/codebase-design/SKILL.md` for the architecture
+  vocabulary»; шаг 3 — «read `references/grilling/SKILL.md` and call the Skill tool for
+  `domain-modeling`» (он остаётся скиллом: его зовёт и `pr-description-compose`);
+  ссылка в правиле о словаре терминов; пункт про design-it-twice называет оба файла;
+- `HTML-REPORT.md`: «the `codebase-design` skill» → «the `codebase-design` reference».
+
+Следствие для переписывания под pi: ограничение «патчить сам `grilling` нельзя, его загружают
+другие скиллы» снято — теперь это частный справочник, и формат раундов можно править в нём.
+
+**Проверка:**
+
+```sh
+[ -e ~/.agents/skills/codebase-design ] && echo "still a skill" || echo "codebase-design: moved"
+[ -e ~/.agents/skills/grilling ] && echo "still a skill" || echo "grilling: moved"
+ls ~/.agents/skills/improve-codebase-architecture/references    # codebase-design grilling
+grep -n 'references/' ~/.agents/skills/improve-codebase-architecture/SKILL.md
+```

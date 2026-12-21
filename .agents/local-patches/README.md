@@ -46,9 +46,8 @@ diff -u /tmp/upstream-skills/skills/engineering/<имя>/SKILL.md ~/.agents/skil
 
 - [improve-codebase-architecture.md](improve-codebase-architecture.md) — три патча: отчёт публикуется артефактом, а не HTML-файлом в `/tmp` с CDN; вопросы задаются через `AskUserQuestion`, а не текстом `❓ Q1 / ➡️`; убран ADR.
 
-На `grilling` и `codebase-design` локальных правок нет — при обновлении они заменяются файлами апстрима целиком.
-
 ## Где что лежит
 
-- `code-review` и `domain-modeling` — сами скиллы в `.agents/skills/`, в `~/.agents/skills/` симлинки.
+- `code-review`, `domain-modeling` и `improve-codebase-architecture` — сами скиллы в `.agents/skills/`, в `~/.agents/skills/` симлинки.
+- `codebase-design` и `grilling` — не скиллы, а справочники внутри `improve-codebase-architecture/references/`: их читает только он.
 - `writing-for-agents` — в `.agents/references/`, вне каталогов скиллов: ни pi, ни ZCode не показывают его в списке, вместо этого шлюз требует прочитать его перед правкой любого скилла, `AGENTS.md` или файла агента. Скрипты шлюза — `bin/skill-gate.sh` и `bin/skill-gate-record.sh`, подключены в `.pi/agent/hooks.json` (пакет `@cheetahbyte/pi-hooks`) и в `hooks.events` файла `~/.zcode/cli/config.json`.

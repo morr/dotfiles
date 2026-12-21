@@ -88,6 +88,7 @@ symlink("#{current_dir}/.zcode/skills", "#{Dir.home}/.zcode/skills")
 symlink("#{current_dir}/.agents/skills/code-review", "#{Dir.home}/.agents/skills/code-review")
 symlink("#{current_dir}/.agents/skills/domain-modeling", "#{Dir.home}/.agents/skills/domain-modeling")
 symlink("#{current_dir}/.agents/references", "#{Dir.home}/.agents/references")
+symlink("#{current_dir}/.agents/skills/improve-codebase-architecture", "#{Dir.home}/.agents/skills/improve-codebase-architecture")
 
 conf = '.gnupg/gpg.conf'
 symlink("#{current_dir}/#{conf}", "#{Dir.home}/#{conf}")
