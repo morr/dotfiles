@@ -329,22 +329,20 @@ config.keys = {
     end),
   },
 
-  -- shift + enter - newline for Claude Code
+  -- shift + enter - newline for the pi prompt
   {
     key = "Enter",
     mods = "SHIFT",
     action = wezterm.action.SendString("\x1b[13;2u"),
   },
 
-  -- cmd + shift + c - resume or focus Claude
+  -- cmd + shift + c - alt + shift + c inside neovim
   {
     key = "c",
     mods = "SHIFT|CMD",
     action = wezterm.action_callback(function(window, pane)
       if is_neovim_process(pane) then
         window:perform_action({ SendKey = { key = "c", mods = "ALT|SHIFT" } }, pane)
-      else
-        window:perform_action(wezterm.action.SendString("with-proxy claude --resume\r"), pane)
       end
     end),
   },
@@ -376,11 +374,9 @@ local GUARD_STATUS_PRIORITY = { "fail", "running", "pass" }
 
 local OVERMIND_TITLE_COLOR = "#c4a7e7"
 
--- claude code prefixes the pane title with a rotating moon while it is working
--- and with ✳ once it is idle, so the moon is the "busy" signal. pi does the
--- same with a braille spinner, fed by the ~/.pi/agent/extensions/titlebar-spinner extension.
+-- pi prefixes the pane title with a braille spinner while it is working, fed by the
+-- ~/.pi/agent/extensions/titlebar-spinner extension: the spinner is the "busy" signal.
 local BUSY_TITLE_GLYPHS = {
-  claude = { "◐", "◑", "◒", "◓" },
   pi = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" },
 }
 local BUSY_TITLE_COLOR = GUARD_STATUS_COLORS.running
@@ -396,12 +392,6 @@ local PI_THINKING_LEVEL_COLORS = {
 }
 
 local function agent_busy(title)
-  for _, glyph in ipairs(BUSY_TITLE_GLYPHS.claude) do
-    if title:find(glyph, 1, true) then
-      return true
-    end
-  end
-
   for _, glyph in ipairs(BUSY_TITLE_GLYPHS.pi) do
     if title:find(glyph, 1, true) then
       return true
