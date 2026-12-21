@@ -1,0 +1,52 @@
+--- a/dist/index.js	2026-12-21 11:18:19
++++ b/dist/index.js	2026-12-21 11:18:19
+@@ -1819,9 +1819,9 @@
+             prompt: Type.String({
+                 description: "The task for the agent to perform.",
+             }),
+-            description: Type.String({
+-                description: "A short (3-5 word) description of the task (shown in UI).",
+-            }),
++            description: Type.Optional(Type.String({
++                description: "A short (3-5 word) description of the task (shown in UI). Falls back to the opening words of the prompt.",
++            })),
+             name: Type.Optional(Type.String({
+                 description: 'Optional memorable name for this agent, e.g. "auth-audit", so it can be addressed as `@name` at the prompt and by steer_subagent / get_subagent_result. Letters, digits, `_` and `-`. Worth setting when several agents of the same type run at once; omit for one-off work. The agent stays reachable by its type either way.',
+             })),
+@@ -1973,6 +1973,9 @@
+         },
+         // ---- Execute ----
+         execute: async (toolCallId, callParams, signal, onUpdate, ctx) => {
++            if (!callParams.description) {
++                callParams = { ...callParams, description: callParams.prompt.trim().split(/\s+/).slice(0, 5).join(" ") };
++            }
+             // Ensure we have UI context for widget rendering
+             widget.setUICtx(ctx.ui);
+             // Reload custom agents so new project/global .md files are picked up without restart
+--- a/src/index.ts	2026-12-21 11:24:32
++++ b/src/index.ts	2026-12-21 11:24:32
+@@ -1955,9 +1955,11 @@
+       prompt: Type.String({
+         description: "The task for the agent to perform.",
+       }),
+-      description: Type.String({
+-        description: "A short (3-5 word) description of the task (shown in UI).",
+-      }),
++      description: Type.Optional(
++        Type.String({
++          description: "A short (3-5 word) description of the task (shown in UI). Falls back to the opening words of the prompt.",
++        }),
++      ),
+       name: Type.Optional(
+         Type.String({
+           description:
+@@ -2135,6 +2137,9 @@
+     // ---- Execute ----
+ 
+     execute: async (toolCallId, callParams, signal, onUpdate, ctx) => {
++      if (!callParams.description) {
++        callParams = { ...callParams, description: callParams.prompt.trim().split(/\s+/).slice(0, 5).join(" ") };
++      }
+       // Ensure we have UI context for widget rendering
+       widget.setUICtx(ctx.ui as UICtx);
+ 
