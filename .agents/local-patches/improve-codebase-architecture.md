@@ -211,4 +211,4 @@ grep -n '❓\|➡️' ~/.agents/skills/improve-codebase-architecture/SKILL.md
 grep -rn -w -E 'ADR|ADRs' ~/.agents/skills/improve-codebase-architecture/
 ```
 
-Должно быть пусто. То же самое сделано в скилле `handoff` — патч [handoff.md](handoff.md).
+Должно быть пусто.
