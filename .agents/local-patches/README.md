@@ -47,4 +47,4 @@ diff -u /tmp/upstream-skills/skills/engineering/<имя>/SKILL.md ~/.agents/skil
 - [improve-codebase-architecture.md](improve-codebase-architecture.md) — три патча: отчёт публикуется артефактом, а не HTML-файлом в `/tmp` с CDN; вопросы задаются через `AskUserQuestion`, а не текстом `❓ Q1 / ➡️`; убран ADR.
 - [handoff.md](handoff.md) — из списка артефактов, которые не дублируются, убран ADR.
 
-На `grilling` и `codebase-design` локальных правок нет — при обновлении они заменяются файлами апстрима целиком. `code-review` патчем больше не является: это собственный скилл.
+На `grilling` и `codebase-design` локальных правок нет — при обновлении они заменяются файлами апстрима целиком. `code-review` — тоже апстрим Matt Pocock с патчем, и нигде кроме `~/.agents/skills/` он не сохранён.
