@@ -8,6 +8,13 @@
         "ARTIFACTS_BASE_URL": "https://artifacts.spacehubstore.com"
       }
     },
+    "coderabbit": {
+      "type": "stdio",
+      "command": "/opt/homebrew/bin/node",
+      "args": [
+        "/Users/morr/dotfiles/bin/mcp-coderabbit.mjs"
+      ]
+    },
     "sentry": {
       "url": "https://mcp.sentry.dev/mcp",
       "oauth": {
