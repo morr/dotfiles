@@ -1,0 +1,3 @@
+[submodule ".zcode/skills/security-audit"]
+	path = .zcode/skills/security-audit
+	url = https://github.com/cloudflare/security-audit-skill
