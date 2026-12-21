@@ -88,3 +88,6 @@ symlink("#{current_dir}/#{conf}", "#{Dir.home}/#{conf}")
 puts 'dont forget to write passphrase to /Users/morr/.gnupg/passphrase'
 
 puts 'done!'
+# The patched code-review skill is versioned here; ~/.agents/skills is a real directory,
+# so the skill is linked into it one by one
+symlink("#{current_dir}/.agents/skills/code-review", "#{Dir.home}/.agents/skills/code-review")
