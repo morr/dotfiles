@@ -10,9 +10,9 @@ const PROVIDER = "zai";
 const STATUS_KEY = "zai-quota";
 const QUOTA_URL = "https://api.z.ai/api/monitor/usage/quota/limit";
 
-// One request returns both windows, so the refresh interval follows the worse of the two: idle — once an hour,
-// active — once per 10 minutes, 5 minutes while any window is yellow, 3 minutes while any is red. Between
-// requests the countdown is redrawn from the cache.
+// One request returns both windows, so the refresh interval follows the worse of the two, at the same
+// thresholds as the colour: idle — once an hour, active — once per 10 minutes, 5 minutes while any window is
+// yellow, 3 minutes while any is red. Between requests the countdown is redrawn from the cache.
 const IDLE_TTL_MS = 3_600_000;
 const GREEN_TTL_MS = 600_000;
 const YELLOW_TTL_MS = 300_000;
@@ -21,13 +21,11 @@ const ACTIVE_FAILURE_RETRY_MS = 60_000;
 const IDLE_FAILURE_RETRY_MS = 600_000;
 const REDRAW_MS = 60_000;
 
-const WARN_PERCENT = 50;
-const ERROR_PERCENT = 80;
-
 const RESET = "\x1b[0m";
-const GREEN = "\x1b[32m";
-const YELLOW = "\x1b[33m";
-const RED = "\x1b[31m";
+const QUOTA_WARN_PERCENT = 85;
+const QUOTA_ERROR_PERCENT = 95;
+const QUOTA_WARN = "\x1b[38;2;215;186;118m";
+const QUOTA_ERROR = "\x1b[38;2;224;124;110m";
 const TEXT = "\x1b[38;2;198;208;245m";
 const MUTED = "\x1b[38;2;131;139;167m";
 
@@ -89,21 +87,22 @@ function toWindow(limit: QuotaWindow): Window {
 }
 
 function tone(percent: number): string {
-	return percent >= ERROR_PERCENT ? RED : percent >= WARN_PERCENT ? YELLOW : GREEN;
+	return percent > QUOTA_ERROR_PERCENT ? QUOTA_ERROR : percent > QUOTA_WARN_PERCENT ? QUOTA_WARN : TEXT;
 }
 
 function cacheTtl(windows: Window[], idle: boolean): number {
 	if (idle) return IDLE_TTL_MS;
 	const tones = windows.map((w) => tone(w.usedPercent));
-	if (tones.includes(RED)) return RED_TTL_MS;
-	if (tones.includes(YELLOW)) return YELLOW_TTL_MS;
+	if (tones.includes(QUOTA_ERROR)) return RED_TTL_MS;
+	if (tones.includes(QUOTA_WARN)) return YELLOW_TTL_MS;
 	return GREEN_TTL_MS;
 }
 
 function renderStatus(windows: Window[]): string {
 	const week = windows.find((w) => w.kind === "week");
 	if (!week) return "";
-	return `${TEXT}${WEEK_ICON} ${Math.round(week.usedPercent)}%${RESET}${MUTED} ${durationUntil(week.resetAt)}${RESET}`;
+	const percent = Math.round(week.usedPercent);
+	return `${tone(percent)}${WEEK_ICON} ${percent}%${RESET}${MUTED} ${durationUntil(week.resetAt)}${RESET}`;
 }
 
 async function fetchQuota(apiKey: string): Promise<{ windows: Window[]; level: string }> {
