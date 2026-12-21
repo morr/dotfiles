@@ -1,7 +1,7 @@
 # zsh mechanics behind the shell rules
 
 Reference for debugging a Bash call that failed oddly. The two mandatory forms live in
-`~/.claude/CLAUDE.md` and `~/.zcode/AGENTS.md`; this file is the mechanics behind them —
+`~/.agents/AGENTS.md`; this file is the mechanics behind them —
 read it when a command failed in a way you don't recognise, not when composing one.
 
 Agent shells on this machine get bash-compatible equals/glob semantics from `~/.zshenv`:

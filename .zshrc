@@ -51,7 +51,7 @@ export EDITOR="mvim"
 export ERL_AFLAGS="-kernel shell_history enabled"
 export NODE_OPTIONS=--openssl-legacy-provider
 
-# `brew shellenv` (.zprofile) exports FPATH, so every child process — a claude/nvim
+# `brew shellenv` (.zprofile) exports FPATH, so every child process — a pi/nvim
 # terminal, a nested zsh — inherits this shell's final $fpath as its *starting* one.
 # oh-my-zsh records "#omz fpath: ..." in .zcompdump and rebuilds the dump whenever
 # that line differs, so such a child and the next plain shell keep rebuilding it in
@@ -68,7 +68,7 @@ source $ZSH/oh-my-zsh.sh
 unset zle_bracketed_paste
 
 #-------------------------------------------------------------------------------
-# PATH for claude coed
+# PATH for ~/.local/bin
 #-------------------------------------------------------------------------------
 export PATH="$HOME/.local/bin:$PATH"
 

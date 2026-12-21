@@ -96,8 +96,7 @@ sessions burned reasoning on converting between the two).
   spawned without the argument ran on max while its parent ran on high). Pass
   `thought_level: 'high'` explicitly anyway — an old transcript in the
   caller's context may still carry the `max` default. Waits up
-  to 60 s and returns the new session id. The ZCode-side replacement for
-  `claude --bg`. **Placement** — by default (flag omitted or `task: true`) the
+  to 60 s and returns the new session id. **Placement** — by default (flag omitted or `task: true`) the
   session shows under Tasks: spawn_session exists for background workers
   (review/fixer sessions, pipeline steps) and their placement must not depend
   on the caller's judgment — a 2026-11-05 incident: identical instructions in

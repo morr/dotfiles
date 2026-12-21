@@ -62,7 +62,7 @@ async def login(args):
     """Log in by QR code, scanned in the phone app under Settings → Devices.
 
     The code is also written to a PNG and opened in Preview, because a login
-    run through something without a terminal — Claude Code's ! prefix — shows
+    run through something without a terminal — an agent harness's raw-shell prefix — shows
     its output only after the command is over, too late to scan anything.
     Only a two-step verification password needs a terminal.
     """
