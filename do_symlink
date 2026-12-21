@@ -85,6 +85,7 @@ symlink("#{current_dir}/.zcode/skills", "#{Dir.home}/.zcode/skills")
 # The patched code-review skill is versioned here; ~/.agents/skills is a real directory,
 # so the skill is linked into it one by one
 symlink("#{current_dir}/.agents/skills/code-review", "#{Dir.home}/.agents/skills/code-review")
+symlink("#{current_dir}/.agents/skills/domain-modeling", "#{Dir.home}/.agents/skills/domain-modeling")
 
 conf = '.gnupg/gpg.conf'
 symlink("#{current_dir}/#{conf}", "#{Dir.home}/#{conf}")
