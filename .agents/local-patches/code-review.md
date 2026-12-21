@@ -38,7 +38,7 @@ Standards каталог остаётся: список «Sanctioned — do not 
 **Парная часть — `issue-walk`** (`~/develop/work/minisklad/.agents/skills/issue-walk/`,
 локальный скилл репозитория, глобальный симлинк). Он **закоммичен и патча не требует**;
 переустановка набора Matt Pocock его не трогает. Всё, что относится к самому обходу —
-баннер `▌ISSUE`, четыре секции карточки, окно планировщиков, `fable-planner`,
+баннер `▌ISSUE`, четыре секции карточки, окно планировщиков,
 `AskUserQuestion` с «Фиксить»/«Не фиксить», ledger — живёт **там**, и в `code-review`
 его быть не должно. Справка по слотам — ниже, отдельной секцией.
 
@@ -115,11 +115,11 @@ Standards каталог остаётся: список «Sanctioned — do not 
   аргумента, хотя шаг 1 и так умеет её спросить. Автоопределение (master / база PR)
   обсуждалось и отклонено: неверно угаданная точка стоит целого ревью не того дифа,
   а вопрос — одна строка.
-- **Описание ограничено 1024 символами (07.10.2026).** Скилл теперь кормит и Claude, и ZCode
-  (один файл в `~/.agents/skills`, куда смотрят оба инструмента), а ZCode молча отбрасывает
-  скилл, чьё описание длиннее: `code-review` (1143 символа) исчез из списка скиллов ZCode
-  именно поэтому. Длинное описание наращивалось кусками в первой версии патча и само по себе
-  в Claude ничего не стоило — теперь стоит: подробности аргументов живут в шаге 0.
+- **Описание ограничено 1024 символами (07.10.2026).** Скилл общий для pi и ZCode (один файл
+  в `~/.agents/skills`, куда смотрят оба), а ZCode молча отбрасывает скилл, чьё описание
+  длиннее: `code-review` (1143 символа) исчез из списка скиллов ZCode именно поэтому.
+  Длинное описание наращивалось кусками в первой версии патча; теперь за это платим:
+  подробности аргументов живут в шаге 0.
 
 ## Правки
 
@@ -129,14 +129,14 @@ Standards каталог остаётся: список «Sanctioned — do not 
 → одной цельной строкой, дословно:
 
 ```md
-description: "Review the changes since a fixed point (commit, branch, tag, or merge-base) along three axes — Standards (the repo's documented coding standards), Spec (the originating issue/spec plus the decisions recorded in the PR description) and Guidelines (the detections of the repo's `code-guidelines` catalog, where it has one). Runs the reviews in parallel sub-agents, then walks the findings one by one for a fix / don't-fix resolution from the user. Optional args, any order: the review point (asked for when omitted), the planner model (`opus` | `fable`), the decision mode (`manual` | `auto`), `worktree:<branch>`. Ends by committing the fixes, then pushing and updating the PR description when the branch has a PR. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to \"review since X\"."
+description: "Review the changes since a fixed point (commit, branch, tag, or merge-base) along three axes — Standards (the repo's documented coding standards), Spec (the originating issue/spec plus the decisions recorded in the PR description) and Guidelines (the detections of the repo's `code-guidelines` catalog, where it has one). Runs the reviews in parallel sub-agents, then walks the findings one by one for a fix / don't-fix resolution from the user. Optional args, any order: the review point (asked for when omitted), the model keyword (`glm-5.4` | `glm-5.3-flash`), the decision mode (`manual` | `auto`), `worktree:<branch>`. Ends by committing the fixes, then pushing and updating the PR description when the branch has a PR. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to \"review since X\"."
 ```
 
 Жёсткое ограничение: **вся строка `description:` — не длиннее 1024 символов** (префикс
 `description: ` считается), иначе ZCode молча отбрасывает скилл целиком — файл общий
-для Claude и ZCode, длина проверяется `awk '/^description:/{print length($0)}' SKILL.md`.
-С третьей осью строка занимает 835 символов (837 байт — столько печатает `awk`; 820 — само
-описание). Детали аргументов в описание не возвращать — их место в шаге 0.
+для pi и ZCode, длина проверяется `awk '/^description:/{print length($0)}' SKILL.md`.
+С третьей осью строка занимает 848 символов — столько печатает `awk` (само описание — 833).
+Детали аргументов в описание не возвращать — их место в шаге 0.
 
 ### Вступление (абзац «The axes run as parallel sub-agents…»)
 
@@ -158,7 +158,7 @@ user — one issue at a time, each with a resolution`, и следом отде�
 ревью, удаляется (шаг 7).
 
 Абзац апстрима про `docs/agents/issue-tracker.md` и `/setup-matt-pocock-skills` —
-**удалить целиком**: в этом репозитории трекер описан в `CLAUDE.md`, и совет либо
+**удалить целиком**: в этом репозитории трекер описан в `AGENTS.md`, и совет либо
 печатался как шум, либо молча игнорировался.
 
 ### Новый шаг «### 0. Read the arguments»
@@ -175,11 +175,11 @@ user — one issue at a time, each with a resolution`, и следом отде�
   (все четыре опущены), а не ошибка. Не задана — её спрашивает шаг 1; **дефолта нет**, и
   причина названа прямо в тексте: неверно угаданная точка стоит целого ревью не того дифа,
   а вопрос — одна строка.
-- **planner model** — `opus` | `fable` — имена относительно инструмента: дешёвый дефолт
-  и подъём для сложного ревью (Claude — Opus / Fable, ZCode — `GLM-5.3-Flash` / `GLM-5.3`);
-  заполняет слот 8 `issue-walk`, тот **пропускает свой вопрос о модели**. `opus` — такой же
-  ответ, как `fable`: оператор уже выбрал, второй раз не спрашиваем. Не задана — про модель
-  молчим, вопрос задаёт `issue-walk`.
+- **model keyword** — `glm-5.4` | `glm-5.3-flash`: модель, на которой идёт эта сессия и
+  сессии, которые она порождает (у агента `planner` свой пин, GLM-5.4 на `high`); заполняет
+  слот 8 `issue-walk`, тот **ничего о модели не спрашивает**. Именованный ключ — уже ответ:
+  оператор выбрал, второй раз не спрашиваем. Не задан — слот 8 пуст, и `issue-walk` о модели
+  не спрашивает: `planner` закреплён в своём файле агента, до него ключ не доходит.
 - **decision mode** — `manual` (дефолт) | `auto`; заполняет слот 9. `manual` — вопрос
   «фиксить / не фиксить» на каждую issue; `auto` — обход резолвит сам и останавливается
   только там, где резолюция критически важна.
@@ -192,11 +192,12 @@ user — one issue at a time, each with a resolution`, и следом отде�
 Дальше два абзаца:
 
 - Эхо всех четырёх параметров **одной строкой до всего остального** (пример в тексте:
-  `Точка отсчёта master, планировщик Opus, режим auto, worktree 8747-max`) — опечатка в ключевом слове должна
+  `Точка отсчёта master, модель glm-5.4, режим auto, worktree 8747-max`) — опечатка в ключевом слове должна
   ловиться до того, как отработали оси. Если точку пришлось спрашивать, строка эха
   ждёт ответа шага 1: одна полная строка, а не две половины.
-- `auto` без модели — **не** автономный прогон: `issue-walk` всё равно откроется вопросом
-  о модели. Для прогона без наблюдателя задаются оба ключевых слова.
+- `auto` без ключа модели — автономный прогон и в части модели: `issue-walk` о ней
+  не спрашивает, `planner` закреплён в своём файле агента; ключ называет только модель
+  вызывающей сессии.
 
 ### Шаг 1 «Pin the fixed point»
 
@@ -233,9 +234,8 @@ point. It was omitted — ask for it, in one question, and don't offer to pick o
 
 - `pwd` резолвится — сессия, начатая в удалённом с тех пор worktree, получает шелл,
   сброшенный в `$HOME`, и ревьюит оттуда вообще без хуков;
-- хуки репозитория достижимы — `[ -f .claude/hooks/require-skill.sh ] && echo yes || echo no`
-  под тем корнем, где идёт ревью (worktree несёт отслеживаемые скрипты хуков, но не
-  git-ignored файл настроек); `no` означает, что ворота, держащие агентов внутри правил,
+- хуки репозитория достижимы — `[ -f .agents/hooks/require-skill.sh ] && echo yes || echo no`
+  под тем корнем, где идёт ревью; `no` означает, что ворота, держащие агентов внутри правил,
   выключены: сказать строкой и **стоп**;
 - `git rev-parse HEAD` **пинится** в строке эха шага 0 — этот SHA перепроверяется перед
   индексом (шаг 4), и сдвинувшийся HEAD там протокол, а не вопрос.
@@ -246,7 +246,7 @@ point. It was omitted — ask for it, in one question, and don't offer to pick o
 договорились по ходу); собрать оба **до** запуска саб-агентов. Дальше три подпункта:
 
 - **a. The originating spec** — прежний нумерованный список апстрима 1–4 с двумя правками.
-  В пункте 1 тикет тянется по правилу самого репозитория (`CLAUDE.md`, или
+  В пункте 1 тикет тянется по правилу самого репозитория (`AGENTS.md`, или
   `docs/agents/issue-tracker.md`, где репозиторий его держит), сырым markdown и **сразу
   в файл**: `gh issue view N --json title,body,comments > <scratchpad>/spec/issue.md` —
   текст в контекст скилла не попадает, саб-агенты читают файл. В хвосте пункта 4: если
@@ -287,7 +287,7 @@ point. It was omitted — ask for it, in one question, and don't offer to pick o
    что его единственный читатель — саб-агент Standards шага 4, и доходит он туда **путём**.
    Прямой запрет: не читать его здесь и не пересказывать — самому он не нужен.
 3. (С 23.11) Абзац **«A `code-guidelines` skill is an axis of its own.»** — репозиторный
-   скилл `code-guidelines` (в `.zcode/skills/` или `.claude/skills/`) остаётся в списке
+   скилл `code-guidelines` (в `.agents/skills/` репозитория) остаётся в списке
    стандартов (его sanctioned list и датированные решения связывают агентов, которые
    правят) и кормит агента **Guidelines**, который его детекции **прогоняет** по диффу
    (шаг 4), а не читает как очередную книгу правил. Нет такого скилла — ось пропускается,
@@ -296,8 +296,8 @@ point. It was omitted — ask for it, in one question, and don't offer to pick o
 ### Шаг 4 «Spawn the sub-agents in parallel»
 
 В апстриме заголовок — «Spawn both sub-agents in parallel»; с 23.11 слова both нет: агентов
-три и больше. Первым в шаге стоит абзац **«In ZCode the wave is the same block of `Agent`
-calls as in Claude Code»** — волна из вызовов `Agent` одним сообщением: по агенту на область
+три и больше. Первым в шаге стоит абзац **«The wave is one block of `Agent` calls in ZCode
+and in pi alike»** — волна из вызовов `Agent` одним сообщением: по агенту на область
 Standards, агент Guidelines, когда шаг 3 нашёл каталог, агент Spec; блок Standards в индексе
 первый, за ним Guidelines, потом Spec. Затем три абзаца **перед** брифами:
 
@@ -335,9 +335,7 @@ Standards, агент Guidelines, когда шаг 3 нашёл каталог,
   сверх этих обязательных возвратов: карточка эскалации — не
   «проза, которую надо ужать»;
 - **сообщение спавна заодно создаёт** `<scratchpad>/plans/`, `<scratchpad>/evidence/`
-  и файл общего брифа (общее тело этого шага и есть бриф), а если шаг 0 не получил модель
-  планировщика — **несёт вопрос о модели из шага 0 `issue-walk` в том же сообщении**:
-  волне эта модель не нужна, ждать ответа нечему. Бриф несёт пути шага 2 (тикет, тело PR),
+  и файл общего брифа (общее тело этого шага и есть бриф). Бриф несёт пути шага 2 (тикет, тело PR),
   источники стандартов, baseline, путь к каталогу `code-guidelines` (с 23.11), команду дифа
   и список коммитов, каталоги скратчпада
   и два пути протоколов — и **никаких подсказок**: ни «обрати особое внимание на…»,
@@ -420,14 +418,14 @@ sanctioned list and dated decisions; its rows are the Guidelines agent's to repo
 ```md
 ### 5. Walk the findings — `issue-walk`
 
-Load the `issue-walk` skill (the shared loop: index → per-issue banner, card, Fable-planned diff, one question, action → ledger) and run it over the findings — assembled from the wave agents' reports, each of which returns the per-finding shape of `wave.md`, so the index lines are mechanical — with these slots:
+Load the `issue-walk` skill (the shared loop: index → per-issue banner, card, planner-planned diff, one question, action → ledger) and run it over the findings — assembled from the wave agents' reports, each of which returns the per-finding shape of `wave.md`, so the index lines are mechanical — with these slots:
 
 1. **Index line** — `N. [Standards|Guidelines|Spec] · [hard|judgement] · path/to/file.rb — title`. **Keep the axes labelled and don't rerank across them** — the separation is the point (see _Why three axes_). Standards block first, then Guidelines, then Spec; a Guidelines title carries its row (`S8 · spec/x_spec.rb:41 — named subject`). Don't dedupe across axes: the same file flagged by two of them is two issues; say so on the second one.
 2. **Почему source** — the standard (file + rule), the spec line, or the PR description line, verbatim; for a baseline smell, name the smell and say it's a judgement call; for a Guidelines issue, the catalog's row — its check, its fix form, the note it argues with. On a Spec issue re-read the PR description yourself before writing it: a divergence that is a decision recorded there gets the mark `снято описанием PR` (the user may disagree with their own past decision — still ask).
 3. **On close** — nothing beyond the standard closing line.
 4. **Ledger columns** — `Ось` (Standards / Guidelines / Spec), still in index order, no reranking across axes.
 5–7. **Card sections, question options, verification and planning** — the defaults of `issue-walk`, not overridden here: the four-section card, the two options «Фиксить» / «Не фиксить», and the sliding planner window verifying every finding and returning its card and plan, re-checked against the disk by this session.
-8. **Planner model** — the keyword of step 0, when it was given. Passed, `issue-walk` skips its model question; not passed, this slot stays empty and the question is asked there.
+8. **Planner model** — the keyword of step 0, when it was given. `issue-walk` asks nothing about the model either way, and the keyword never reaches the planner, which is pinned in its own agent file.
 9. **Decision mode** — the keyword of step 0: `manual` (the default) or `auto`. In `auto`, the change summary that closes the ledger is part of the deliverable, not an extra.
 ```
 
@@ -563,9 +561,9 @@ rows were read.** Первый абзац и два первых буллета 
 - Слоты **1–4 заполняет вызывающий** (индексная строка, источник секции `Почему`, что
   добавляется на закрытии issue, колонки ledger'а). Слоты **5–9 имеют дефолт**, и вызывающий
   переопределяет их только явно.
-- **Слот 8 «Planner model»** — дефолт «не задан» (`issue-walk` сам спрашивает: дешёвый дефолт
-  или подъём — в Claude это Opus/Fable, в ZCode `GLM-5.3-Flash`/`GLM-5.3`);
-  задан — вопрос пропускается, модель уходит на каждый спавн планировщика.
+- **Слот 8 «Planner model»** — дефолт «не задан», и `issue-walk` сам ничего не спрашивает:
+  `planner` закреплён на GLM-5.4 на `high` в обоих харнессах; задан — ключ называет модель
+  самой вызывающей сессии, до планировщика он не доходит.
 - **Слот 9 «Decision mode»** — дефолт `manual`. `auto` целиком живёт в `auto.md` рядом
   со скиллом и в каталоге `auto/` (протоколы агентов, доходят до них путями); он
   переопределяет шаг находок, карточку, баннеры, единицу планирования, глубину окна,
@@ -578,9 +576,10 @@ rows were read.** Первый абзац и два первых буллета 
   analyze-and-fix агентов — по одному на компонент находок с общими адресами файлов, и
   каждый решает, нужна ли резолюция оператора, до того как трогает диск. Окно —
   **шестнадцать** фоновых агентов (компонентные, аудиторы, фиксеры вместе).
-- Каждый фикс получает ровно один независимый взгляд: глубокий — через своего фиксера,
-  фиксы агента волны в production-коде — через **один sonnet-аудит на агента** с opus-арбитром
-  на фактическом споре.
+- Каждый фикс получает ровно один независимый взгляд: глубокий — через своего фиксера (поэтому
+  глубокие не аудируются), фиксы агента волны в production-коде — через **одного
+  `glm-5.3-flash`-аудитора на агента волны**; `Не подтверждается` на проверяемом факте уходит
+  **одному `glm-5.3-flash`-арбитру**, спор о вкусе или ширине — не спор, фикс стоит.
 - Триггеры остановки у самого walker'а, не требующие чтения кода: красный фоновый прогон,
   переплан, снова упавший в fallback, спор аудита на основании из списка эскалации,
   fallback с запретным путём — `db/migrate/**`, `config/credentials/**` или файл вне адреса
