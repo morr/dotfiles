@@ -44,7 +44,7 @@ diff -u /tmp/upstream-skills/skills/engineering/<имя>/SKILL.md ~/.agents/skil
 
 ## Текущие патчи
 
-- [improve-codebase-architecture.md](improve-codebase-architecture.md) — три патча: отчёт публикуется артефактом, а не HTML-файлом в `/tmp` с CDN; вопросы задаются через `AskUserQuestion`, а не текстом `❓ Q1 / ➡️`; убран ADR.
+- [improve-codebase-architecture.md](improve-codebase-architecture.md) — четыре патча: отчёт публикуется артефактом, а не HTML-файлом в `/tmp` с CDN; вопросы задаются через `AskUserQuestion`, а не текстом `❓ Q1 / ➡️`; убран ADR; `codebase-design` и `grilling` стали его справочниками в `references/`.
 
 ## Где что лежит
 
