@@ -22,7 +22,7 @@
   ],
   "hideThinkingBlock": true,
   "fullscreenWheelScrollLines": 3,
-  "fullscreenCopyOnSelect": false,
+  "fullscreenCopyOnSelect": true,
   "shellPath": "/bin/zsh",
   "powerline": {
     "placement": "above",
