@@ -1,6 +1,8 @@
 /**
- * Session, git branch and project folder at the right edge of the powerline bar, flush with the screen
- * edge: `󰚩 GLM-5.4 · ⚡ 86%      󰣇 01a29478 · master ?1 -12 · minisklad`. All three leave the rest of the
+ * Session, git branch, worktree and project at the right edge of the powerline bar, flush with the
+ * screen edge: `󰚩 GLM-5.4 · ⚡ 86%      󰣇 01a29478 · master ?1 -12 · 󰅩 worktree · 󰃏 minisklad`. The project is
+ * the repository's root directory, so a session inside a git worktree still names the project; the
+ * worktree is its own segment, present only inside a worktree. All of them leave the rest of the
  * bar, which lists its segments in `powerline.layout` of the agent settings; the separator between
  * them is the bar's own, `powerline.separator`.
  *
@@ -9,9 +11,16 @@
  */
 
 import { execFile } from "node:child_process";
-import { basename } from "node:path";
+import { basename, dirname, resolve } from "node:path";
+import { realpathSync } from "node:fs";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import type { ExtensionAPI, ExtensionContext, ExtensionWidgetOptions } from "@earendil-works/pi-coding-agent";
+
+interface Repository {
+	/** The directory the working copy shares with its worktrees: the project's own checkout. */
+	root: string;
+	worktree: string | null;
+}
 
 type Theme = ExtensionContext["ui"]["theme"];
 type SetWidget = ExtensionContext["ui"]["setWidget"];
@@ -19,7 +28,8 @@ type WidgetFactory = NonNullable<Parameters<SetWidget>[1]>;
 type Widget = ReturnType<WidgetFactory>;
 
 const BAR = "powerline-top";
-const FOLDER_ICON = "\u{F115}";
+const HOME_ICON = "\u{F115}";
+const WORKTREE_ICON = "\u{EB86}";
 const BRANCH_ICON = "\u{F126}";
 const SESSION_ICON = "\u{F0EFE}";
 const BRANCH_TTL_MS = 1_000;
@@ -54,6 +64,12 @@ function runGit(args: string[], cwd: string): Promise<string | null> {
 	});
 }
 
+function locateRepository(commonDir: string, cwd: string): Repository {
+	const root = realpathSync(dirname(resolve(cwd, commonDir.trim())));
+	const worktree = realpathSync(cwd) === root ? null : basename(cwd);
+	return { root, worktree };
+}
+
 function countChanges(status: string): Changes {
 	const changes = { staged: 0, unstaged: 0, untracked: 0, deleted: 0 };
 	for (const line of status.split("\n")) {
@@ -82,6 +98,7 @@ class RightStatus {
 	private branchReadAt = 0;
 	private changesReadAt = 0;
 	private reading: Promise<void> | null = null;
+	private repository: Repository | null = null;
 	private noRepository = false;
 
 	private readonly cwd: string;
@@ -115,28 +132,34 @@ class RightStatus {
 
 	render(): string {
 		const muted = (text: string) => this.theme.fg("muted", text);
+		const info = (text: string) => this.theme.fg("text", text);
 		const name = this.sessionManager.getSessionName?.()?.trim();
 		const parts = [muted(`${SESSION_ICON} ${name || this.sessionManager.getSessionId().slice(0, 8) || "new"}`)];
 
-		const folder = this.theme.fg("success", `${FOLDER_ICON} ${basename(this.cwd) || this.cwd}`);
 		if (this.branch !== null && !(this.changes === null && this.reading !== null)) {
 			const { staged, unstaged, untracked } = this.changes ?? { staged: 0, unstaged: 0, untracked: 0 };
 			const color = staged + unstaged + untracked > 0 ? "warning" : "success";
 			parts.push(this.theme.fg(color, `${BRANCH_ICON} ${this.branch}`) + marks(this.changes, this.theme));
 		}
-		parts.push(folder);
+		const repository = this.repository;
+		if (repository?.worktree) parts.push(info(`${WORKTREE_ICON} ${repository.worktree}`));
+		parts.push(this.theme.fg("text", `${HOME_ICON} ${repository ? basename(repository.root) : basename(this.cwd) || this.cwd}`));
 
 		return parts.join(` ${this.theme.fg("muted", this.separator)} `);
 	}
 
 	private async readBranch(): Promise<void> {
-		const branch = await runGit(["rev-parse", "--abbrev-ref", "HEAD"], this.cwd);
+		const [branch, commonDir] = await Promise.all([
+			runGit(["rev-parse", "--abbrev-ref", "HEAD"], this.cwd),
+			this.repository === null ? runGit(["rev-parse", "--path-format=absolute", "--git-common-dir"], this.cwd) : null,
+		]);
 		this.branchReadAt = Date.now();
-		if (branch === null) {
+		if (branch === null || commonDir === null) {
 			this.noRepository = true;
 			return;
 		}
 		this.branch = branch.trim();
+		this.repository = locateRepository(commonDir, this.cwd);
 	}
 
 	private async readChanges(): Promise<void> {
