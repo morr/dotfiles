@@ -48,7 +48,7 @@ hooks are bypassed.
 
 **This rule outranks any session-level preference for the Bash tool.**
 
-**Edit does not require reading the whole file.** The cheap loop: grep the anchor (`grep -n` prints the exact bytes, indentation included) → Read with `offset`/`limit`, a ~30-line window → Edit against a line just seen. Only edit text inside the window actually read — outside it you carry exactly the `str.replace()` risk, matching text never seen. Grep does not replace Read: it just keeps the Read narrow.
+**Edit does not require reading the whole file.** The cheap loop: grep the anchor (`grep -n` prints the exact bytes, indentation included) → Read with `offset`/`limit`, a ~30-line window (for a file already in context or over ~30K characters; a small file is read whole) → Edit against a line just seen. Only edit text inside the window actually read — outside it you carry exactly the `str.replace()` risk, matching text never seen. Grep does not replace Read: it just keeps the Read narrow.
 
 The one case a script wins is a genuinely mechanical sweep — a regex across many call
 sites, where Edit has no equivalent (it does no regex, and fails on a non-unique string
@@ -61,11 +61,13 @@ Token spend is dominated by re-reading accumulated context every turn, not by to
 Measured across real sessions: 96–97% of tokens are cache reads; a file that entered the
 context is paid for by every following turn. Three rules follow from that.
 
-1. **No full re-reads of large files.** After the first full `Read` of a file larger than
-   ~30K characters, every further look goes through `Read` with `offset`/`limit` or `Grep`
-   with an anchor — never a second full `Read`. A full re-read is a deliberate decision,
-   made when the work changes phase (before committing, after a compaction), not a way to
-   "refresh" the file.
+1. **The first read of a file is plain — no `offset`/`limit`.** A range is for two cases:
+   a **repeated** look at a file over ~30K characters (read whole once, then by window — it is
+   paid for by every turn), and a **fragment of a large file**, as a window of ~30 lines around
+   a `grep -n` anchor. Choose `limit` from the fragment you need, never from `wc -l`: the
+   tool counts the empty line after the final newline, so a file read to its last line still
+   reports `[1 more lines…]`. A full re-read is a deliberate decision, made when the work
+   changes phase (before committing, after a compaction), not a way to "refresh" the file.
 2. **One subagent — one task.** A background or spawned agent gets a single issue, a single
    item of a plan, or a single family of related errors — not a list. Its report back to the
    parent context is at most ~50 lines (verdicts, decisions, file paths); the full report
