@@ -10,34 +10,19 @@
 
 ## Rebase стека веток
 
-Ребейз стака веток/PR — механическая операция: спеки и rubocop не запускать, перепроверки
-свести к минимуму. Проверки (разбор конфликтов, тесты) нужны только когда при ребейзе
-всплывают серьёзные конфликты. Попросили ребейз — сделать максимально быстро.
+Ребейз стака веток/PR — механическая операция: спеки и rubocop после него не запускать, они
+сильно замедляют ребейзы. Что сломалось, покажет CI после пуша. Попросили ребейз — сделать
+максимально быстро.
 
 ## Worktrees
 
-Worktree'ы проекта живут внутри каталога проекта, в `.worktrees/` — нигде больше. Каталог держится в `.gitignore` проекта, чтобы полные копии кода не попадали в git-статус, поиск и файловые пикеры: если строки `/.worktrees` в `.gitignore` ещё нет — добавь её и закоммить до создания worktree. Ветка кладётся в `.worktrees/<branch>` обычным `git worktree add`. Если локальный AGENTS.md проекта описывает свою механику worktree — работаешь через неё.
+Worktree'ы проекта живут внутри каталога проекта, в `.worktrees/` — нигде больше. Проект со своей механикой worktree (она описана в его AGENTS.md) работает через неё. Без неё ветка кладётся в `.worktrees/<branch>` обычным `git worktree add`, а каталог держится в `.gitignore` проекта, чтобы полные копии кода не попадали в git-статус, поиск и файловые пикеры: если строки `/.worktrees` в `.gitignore` ещё нет — добавь её и закоммить до создания worktree.
 
 Вход в worktree — по харнессу: в ZCode — `cd <путь>` в Bash-вызове, харнесс подхватывает каталог как рабочий каталог сессии (приходит «Environment update»); в pi — `enter_worktree(<путь>)` или `/worktree enter <путь>` (расширение `worktree-session` форкает сессию в worktree; выход — `exit_worktree` / `/worktree exit`). Инструмента `EnterWorktree` больше нет ни в одном харнессе: если проектные инструкции зовут его, имеется в виду вход текущего харнесса.
 
-## OpenSpec (opsx) — коммиты без отдельной команды
-
-Если проект работает через OpenSpec (`openspec/` в корне, команды `/opsx:*`), коммиты —
-часть протокола, отдельной команды на них ждать не нужно:
-
-- завершил планирование или правку артефактов change'а (`/opsx:propose`,
-  `/opsx:update-change`, включая запаркованные change'ы без задач) — сразу закоммить
-  изменения в `openspec/`;
-- в `/opsx:apply` — один таск = один коммит: отметить чекбокс в `tasks.md` и закоммитить
-  файлы таска вместе с `tasks.md` немедленно, не накапливая несколько тасков;
-- `/opsx:archive` тоже завершается коммитом — архивация меняет `openspec/`.
-
-Стиль сообщений и порядок операций — по скиллу `git` проекта: это правило говорит
-«когда коммитить», а не «как».
-
 ## Model names
 
-**opus** и **fable** в моих запросах — это два уровня модели (дешёвый дефолт и «подъём» для сложной задачи), а не литеральные id моделей. Разрешаются одинаково в ZCode и pi: `opus` → `GLM-5.3-Flash` (`zai/glm-5.3-flash`), `fable` → `GLM-5.4` (`zai/glm-5.4`). В аргументах скиллов и в пинах спавнов называются сами модели (`/code-review glm-5.4 auto`); агент `planner` в проектах прикреплён к GLM-5.4 на `high` своим файлом и в выборе модели не нуждается.
+**opus** и **fable** в моих запросах — это два уровня модели (дешёвый дефолт и «подъём» для сложной задачи), а не литеральные id моделей. Разрешаются одинаково в ZCode и pi: `opus` → `GLM-5.3-Flash` (`zai/glm-5.3-flash`), `fable` → `GLM-5.4` (`zai/glm-5.4`). В аргументах скиллов и в пинах спавнов называются сами модели (`/code-review glm-5.4 auto`).
 
 ## Editing files — use Edit, not a Python script
 
@@ -46,9 +31,7 @@ replacement just to avoid reading it. A `str.replace()` that matches nothing is 
 no-op, the user sees no diff, the harness stops tracking the file's state, and pre-edit
 hooks are bypassed.
 
-**This rule outranks any session-level preference for the Bash tool.**
-
-**Edit does not require reading the whole file.** The cheap loop: grep the anchor (`grep -n` prints the exact bytes, indentation included) → Read with `offset`/`limit`, a ~30-line window (for a file already in context or over ~30K characters; a small file is read whole) → Edit against a line just seen. Only edit text inside the window actually read — outside it you carry exactly the `str.replace()` risk, matching text never seen. Grep does not replace Read: it just keeps the Read narrow.
+**Edit does not require reading the whole file.** Find the anchor with `grep -n` — it prints the exact bytes, indentation included — read the lines around it as rule 1 of «Context budget» says, and edit against a line just seen. Only edit text actually read: outside it you carry exactly the `str.replace()` risk, matching text never seen.
 
 The one case a script wins is a genuinely mechanical sweep — a regex across many call
 sites, where Edit has no equivalent (it does no regex, and fails on a non-unique string
@@ -87,8 +70,7 @@ split into stages — SKILL.md keeps the map and the constants, the stages live 
 Линтер не имеет приоритета над читаемостью кода. Ради зелёного rubocop-а нельзя ухудшать
 читаемость (упаковывать код в однострочники, разрывать естественные структуры, изворотливые
 формы ради лимита строк). Рефакторинг ради копа — только если он оправдан сам по себе
-(улучшает код и без линтера). Если не оправдан — оффенс глушится игнором рубокопа, не рефакторингом
-(канон проекта — в его скилле `ruby-patterns`).
+(улучшает код и без линтера). Если не оправдан — оффенс глушится игнором рубокопа, не рефакторингом.
 
 ## Shell is zsh — two mandatory forms when writing a Bash command
 
@@ -107,13 +89,17 @@ read that when debugging a failure, not when composing a command.
 Neither form guards against a crash — `~/.zshenv` already unsets `nomatch` in non-interactive
 zsh, so agent shells pass an unmatched glob through as a literal instead of dying on it. Form 1
 is pure correctness: a separate-word glob like `-name *.yml` still expands against the *current*
-directory whenever a file there matches, quietly changing what find sees. Form 2 breaks nothing —
-it just makes a healthy call report "Exit code 1" where a bare probe reports nothing and exits 1.
-Before "fixing" one, check which it actually is.
+directory whenever a file there matches, quietly changing what find sees. Form 2 keeps the exit status clean:
+a chain reports the exit code of its last command, so a bare probe that answers "no" turns a
+healthy call into "Exit code 1".
 
 The mechanics behind both — what `~/.zshenv` changes in agent shells, why a tail probe reports
 exit 1 — are in `~/.agents/docs/zsh-mechanics.md`. Read it when a call fails in a way you don't
 recognise; you don't need it to write a correct command.
+
+## Scratchpad
+
+Черновики сессии — длинный вывод команд (`fspec > <scratchpad>/fspec.out 2>&1`), одноразовые скрипты, скачанные тексты — лежат в системном temp: `<scratchpad>` — это `/tmp/agent/<project>/<branch>/`, где `<project>` — название проекта, а не текущего каталога (внутри worktree текущий каталог называется по ветке), `<branch>` — текущая ветка (для проекта `minisklad` на ветке `8593-chrome-109-support` — `/tmp/agent/minisklad/8593-chrome-109-support/`). Каталог создаётся по ходу.
 
 ## GitHub Issues / PRs
 
@@ -128,15 +114,13 @@ This preserves `![image](url)` and `[file](url)` markdown that the rendered text
 ## Reasoning level новых сессий — high
 
 Всё, что запускает новую сессию или воркера, по умолчанию работает на `high`, а не на
-максимальном уровне (правило от 2026-11-25: дочерняя сессия ушла на `max`, хотя родитель
-был на `high`). Другой уровень — только когда я его назвал для этой задачи.
+максимальном уровне. Другой уровень — только когда я его назвал для этой задачи.
 
 - Уровень передавай явно параметром инструмента спавна, даже когда аргумент опущен и
   default тот же: без аргумента дочерняя сессия берёт уровень родителя, а родитель обычно
-  работает на `low`. Уровень из файла агента сильнее аргумента вызова — там `thinking: high`
-  (pi) или суффикс пина `provider/model$high` (ZCode).
-- Исключение — тип агента, чей файл закрепляет за ним другой уровень (`fixer`,
-  `deep-fixer` — `low`): он запускается со своим уровнем, переданным явно, а не с `high`.
+  работает на `low`. Тип агента с уровнем в его файле (`thinking: high` в pi, суффикс пина
+  `provider/model$high` в ZCode) запускается на нём, а не на `high`: файл агента сильнее
+  аргумента вызова.
 - Инструменты ZCode без аргумента уровня — в скилле `zcode-harness`.
 - Промпт спавна называет файл скилла по его `location` из списка скилов, никогда по пути,
   собранному по шаблону.

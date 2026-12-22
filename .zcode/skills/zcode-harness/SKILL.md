@@ -1,6 +1,6 @@
 ---
 name: zcode-harness
-description: "The mechanics of a ZCode session that differ from pi: other sessions by id, images, deferred tools, the reasoning-level arguments of the spawn tools, worktree entry by cd, the in-app browser, Figma MCP. Use in a ZCode session whenever the task touches any of them."
+description: "The mechanics of a ZCode session that differ from pi: other sessions by id, images, deferred tools, the reasoning-level arguments of the spawn tools, worktree entry by cd, the in-app browser, Figma MCP, and the commit rule of the OpenSpec `/opsx:*` commands. Use in a ZCode session whenever the task touches any of them."
 ---
 
 # ZCode harness
@@ -10,6 +10,21 @@ description: "The mechanics of a ZCode session that differ from pi: other sessio
 ## Worktree
 
 Вход в worktree проекта — `cd <путь>` в Bash-вызове: харнесс подхватывает каталог как рабочий каталог сессии (приходит «Environment update»). Инструмента `EnterWorktree` в ZCode нет; если проектные инструкции зовут его, имеется в виду этот `cd`. Не искать его `ToolSearch`-ом и не звать `DeferredToolCall`-ом.
+
+## OpenSpec (`/opsx:*`) — коммиты без отдельной команды
+
+Если проект работает через OpenSpec (`openspec/` в корне, команды `/opsx:*`), коммиты —
+часть протокола, отдельной команды на них ждать не нужно:
+
+- завершил планирование или правку артефактов change'а (`/opsx:propose`,
+  `/opsx:update-change`, включая запаркованные change'ы без задач) — сразу закоммить
+  изменения в `openspec/`;
+- в `/opsx:apply` — один таск = один коммит: отметить чекбокс в `tasks.md` и закоммитить
+  файлы таска вместе с `tasks.md` немедленно, не накапливая несколько тасков;
+- `/opsx:archive` тоже завершается коммитом — архивация меняет `openspec/`.
+
+Стиль сообщений и порядок операций — по скиллу `git` проекта: это правило говорит
+«когда коммитить», а не «как».
 
 ## Прошлые сессии ZCode — доступ по ID
 
