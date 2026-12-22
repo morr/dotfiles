@@ -1,5 +1,5 @@
 {
-  "lastChangelogVersion": "1.10.0",
+  "lastChangelogVersion": "1.11.0",
   "defaultProvider": "zai",
   "defaultModel": "glm-5.4",
   "httpProxy": "http://127.0.0.1:8118",
