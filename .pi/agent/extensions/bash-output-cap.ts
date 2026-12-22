@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ToolResultEvent } from "@earendil-works/pi-coding-agent";
 
-const MAX_BYTES = 12 * 1024;
+const MAX_BYTES = 18 * 1024;
 const HEAD_LINES = 100;
 const TAIL_LINES = 40;
 const HEAD_BYTES = 8 * 1024;
