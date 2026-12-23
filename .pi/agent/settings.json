@@ -19,7 +19,8 @@
     "npm:pi-powerline-footer",
     "npm:@tintinweb/pi-subagents",
     "npm:@dpaluy/pi-browser",
-    "npm:@cheetahbyte/pi-hooks"
+    "npm:@cheetahbyte/pi-hooks",
+    "npm:@juicesharp/rpiv-ask-user-question"
   ],
   "hideThinkingBlock": true,
   "fullscreenWheelScrollLines": 3,

@@ -122,7 +122,10 @@ alias r='rails'
 alias rc='rails console'
 alias log='tail -f log/development.log'
 alias foreman='honcho'
-alias os='overmind start'
+# os — запустить overmind в фоне (tmux), если ещё не запущен; os-attach — подсмотреть (выйти: Ctrl-b d); os-stop — остановить
+os()       { tmux has-session -t overmind 2>/dev/null || tmux new-session -d -s overmind -c "$PWD" 'overmind start'; }
+os-attach() { tmux attach -t overmind; }
+os-stop()   { tmux kill-session -t overmind; }
 alias ys='yarn start'
 alias ww='if [ -f ./bin/watch ]; then ./bin/watch; elif [ -f ./bin/shakapacker-dev-server ]; then ./bin/shakapacker-dev-server; elif [ -f ./bin/webpacker-dev-server ]; then ./bin/webpacker-dev-server; else ./bin/webpack-dev-server; fi'
 #-------------------------------------------------------------------------------
