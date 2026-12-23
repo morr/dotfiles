@@ -242,6 +242,12 @@ config.keys = {
     mods = "CMD",
     action = wezterm.action.SendKey({ key = "e", mods = "CTRL" }),
   },
+  -- cmd + down - jump to last message (pi) as ctrl+end
+  {
+    key = "DownArrow",
+    mods = "CMD",
+    action = wezterm.action.SendString("\x1b[1;9B"),
+  },
 
   -- option + del - delete previous word
   {

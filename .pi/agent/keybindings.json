@@ -1,3 +1,4 @@
 {
-  "app.message.copy": ["alt+c", "ctrl+x"]
+  "app.message.copy": ["alt+c", "ctrl+x"],
+  "tui.altScreen.bottom": "super+down"
 }
