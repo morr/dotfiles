@@ -34,6 +34,7 @@ export default function (pi: ExtensionAPI) {
 
 	function startAnimation(ctx: ExtensionContext) {
 		stopAnimation(ctx);
+		cancelTitleRestore();
 		timer = setInterval(() => {
 			const frame = BRAILLE_FRAMES[frameIndex % BRAILLE_FRAMES.length];
 			const cwd = path.basename(process.cwd());
@@ -55,4 +56,27 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_shutdown", async (_event, ctx) => {
 		stopAnimation(ctx);
 	});
+
+	// Pi-Bolt writes its own title after these events, and async, so retry a few times;
+	// written to stdout directly because ctx.ui.setTitle skips a title it already set.
+	const restoreDelaysMs = [0, 200, 800, 2000];
+	let restoreTimers: ReturnType<typeof setTimeout>[] = [];
+	const cancelTitleRestore = () => {
+		for (const timer of restoreTimers) clearTimeout(timer);
+		restoreTimers = [];
+	};
+	const restoreTitleLater = () => {
+		cancelTitleRestore();
+		for (const delay of restoreDelaysMs) {
+			restoreTimers.push(
+				setTimeout(() => process.stdout.write(`\x1b]0;${getBaseTitle(pi)}\x07`), delay),
+			);
+		}
+	};
+
+	for (const event of ["session_start", "session_info_changed"] as const) {
+		pi.on(event, async () => {
+			restoreTitleLater();
+		});
+	}
 }
