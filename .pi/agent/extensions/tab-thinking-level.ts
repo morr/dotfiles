@@ -30,4 +30,9 @@ export default function (pi: ExtensionAPI) {
 	pi.on("thinking_level_select", async (event) => {
 		report(event.level);
 	});
+
+	// WezTerm keeps a user var for the pane's lifetime, so it survives pi itself.
+	pi.on("session_shutdown", async () => {
+		report("");
+	});
 }
