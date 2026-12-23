@@ -407,7 +407,6 @@ local GUARD_STATUS_COLORS = {
 local GUARD_STATUS_PRIORITY = { "fail", "running", "pass" }
 
 local OVERMIND_TITLE_COLOR = "#c4a7e7"
-local NEOVIM_TITLE_COLOR = "#8caaee"
 
 -- pi prefixes the pane title with a braille spinner while it is working, fed by the
 -- ~/.pi/agent/extensions/titlebar-spinner extension: the spinner is the "busy" signal.
@@ -437,18 +436,12 @@ local function agent_busy(title)
 end
 
 local function title_color(tab)
-  local title = tab.active_pane.title
-
-  if agent_busy(title) then
+  if agent_busy(tab.active_pane.title) then
     return BUSY_TITLE_COLOR
   end
 
-  if title:find("overmind", 1, true) then
+  if tab.active_pane.title:find("overmind", 1, true) then
     return OVERMIND_TITLE_COLOR
-  end
-
-  if title:find("nvim - ", 1, true) then
-    return is_neovim_process(tab.active_pane) and NEOVIM_TITLE_COLOR or nil
   end
 end
 
