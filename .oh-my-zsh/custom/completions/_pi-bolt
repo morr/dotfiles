@@ -1,0 +1,202 @@
+#compdef pi-bolt
+
+# Tab completion for Pi-Bolt (~/.local/bin/pi-bolt). The CLI ships no completion
+# of its own, so the subcommands and their options are mirrored here by hand from
+# `pi-bolt <command> --help`; the top-level options that make sense before a
+# subcommand are listed too, everything else is left out on purpose — a session
+# flag (--model, --thinking, ...) is what the user types from memory or with the
+# shell history, not something this file should go stale on.
+
+_pi-bolt() {
+  _arguments -C \
+    '(- *)--help[show help]' \
+    '(- *)-h[show help]' \
+    '--version[print version]' \
+    '--provider[provider to search for --model]:provider:' \
+    '--model[model pattern or provider/id]:model:' \
+    '1:command:->command' \
+    '*::argument:->argument'
+
+  case "$state" in
+    command)
+      local -a commands
+      commands=(
+        'install:install a package and add it to settings'
+        'remove:remove a package from settings'
+        'uninstall:alias for remove'
+        'update:update Pi-Bolt, extensions, or model catalogs'
+        'list:list installed extensions'
+        'config:open the TUI to enable or disable package resources'
+        'auth:log in or out, print or check credentials'
+        'mcp:manage MCP servers'
+        'service:remote control service for paired phones'
+        'remote-control:turn remote control on or off'
+        'doctor:print an installation report'
+        'compile:compile the installed extensions into Pi-Bolt'
+      )
+      _describe -t commands 'pi-bolt command' commands
+      ;;
+    argument)
+      case "$words[1]" in
+        install)
+          _arguments \
+            '(- *)-h[show usage]' \
+            '(- *)--help[show usage]' \
+            '-l[install project-locally]' \
+            '--local[install project-locally]' \
+            '--pi-bolt[write Pi-Bolt-only package declarations]' \
+            '-a[trust project-local files]' \
+            '--approve[trust project-local files]' \
+            '-na[ignore project-local files]' \
+            '--no-approve[ignore project-local files]' \
+            '1:source:'
+          ;;
+        remove|uninstall)
+          _arguments \
+            '(- *)-h[show usage]' \
+            '(- *)--help[show usage]' \
+            '-l[remove from the project settings]' \
+            '--local[remove from the project settings]' \
+            '1:source:'
+          ;;
+        update)
+          _arguments \
+            '(- *)-h[show usage]' \
+            '(- *)--help[show usage]' \
+            '--self[update Pi-Bolt only]' \
+            '--extensions[update installed packages only]' \
+            '--models[refresh model catalogs only]' \
+            '--all[update Pi-Bolt and installed packages]' \
+            '--extension[update one package only]:source:' \
+            '-a[trust project-local files]' \
+            '--approve[trust project-local files]' \
+            '-na[ignore project-local files]' \
+            '--no-approve[ignore project-local files]' \
+            '--force[reinstall Pi-Bolt even when it is latest]' \
+            '--channel[release channel]:channel:(stable beta)' \
+            '--rollback[go back to the build the last update replaced]' \
+            '1:target:(self pi)'
+          ;;
+        compile)
+          _arguments \
+            '(- *)-h[show usage]' \
+            '(- *)--help[show usage]' \
+            '--list[list the extensions a compile takes and stop]' \
+            '--only[only these extensions]:extensions:' \
+            '--exclude[every extension except these]:extensions:' \
+            '--include[compile these in again]:extensions:' \
+            '--no-exclude[leave out none of the extensions --exclude left out]' \
+            '--no-packages[leave out the packages pi-bolt install installed]' \
+            '--off[go back to the release'"'"'s executable]' \
+            '--status[show what is compiled in]' \
+            '--kit[build with this compile kit]:file:_files' \
+            '--runtime[build with this runtime]:file:_files' \
+            '--out[build into DIR and install nothing]:dir:_files -/'
+          ;;
+        config)
+          _arguments \
+            '(- *)-h[show usage]' \
+            '(- *)--help[show usage]' \
+            '-l[project scope]' \
+            '--local[project scope]'
+          ;;
+        list)
+          _message 'no arguments'
+          ;;
+        doctor)
+          _message 'no arguments'
+          ;;
+        auth)
+          _arguments \
+            '(- *)-h[show usage]' \
+            '(- *)--help[show usage]' \
+            '1:command:(login logout print-api-key print-bearer-token check)' \
+            '*::auth argument:->auth_argument'
+
+          if [[ -n "$state" ]]; then
+            case "$words[1]" in
+              login|logout)
+                _arguments '1:provider:'
+                ;;
+              check|print-*)
+                _arguments \
+                  '--provider[resolve credentials for a provider]:provider:' \
+                  '--model[resolve credentials from a model]:model:' \
+                  '--json[print the check result as JSON]' \
+                  '--credentials[emit the credential from check]' \
+                  '--no-refresh[do not refresh expired OAuth credentials]' \
+                  '--min-expiry[minimum remaining token lifetime]:duration:'
+                ;;
+            esac
+          fi
+          ;;
+        mcp)
+          _arguments \
+            '(- *)-h[show usage]' \
+            '(- *)--help[show usage]' \
+            '1:command:(add remove list login logout)' \
+            '*::mcp argument:->mcp_argument'
+
+          if [[ -n "$state" ]]; then
+            case "$words[1]" in
+              add)
+                _arguments \
+                  '-l[use .pi/mcp.json in the current project]' \
+                  '--local[use .pi/mcp.json in the current project]' \
+                  '--url[streamable HTTP server URL]:url:' \
+                  '--env[environment variable for a stdio server]:KEY=VALUE:' \
+                  '--cwd[working directory for a stdio server]:dir:_files -/' \
+                  '--header[HTTP header]:KEY=VALUE:' \
+                  '--bearer-token-env-var[send Authorization: Bearer \${NAME}]:name:' \
+                  '--oauth-client-id[pre-registered OAuth client id]:id:' \
+                  '--oauth-client-secret[OAuth client secret]:secret:' \
+                  '--oauth-callback-port[fixed OAuth callback port]:port:' \
+                  '--oauth-client-name[client name sent when registering]:name:' \
+                  '--oauth-client-registration[registration mode]:mode:(auto cimd dcr)' \
+                  '--exposure[exposure mode]:mode:(codemode deferred direct hidden)' \
+                  '--description[what the server offers]:text:' \
+                  '1:server:'
+                ;;
+              remove|login|logout)
+                _arguments \
+                  '-l[use .pi/mcp.json in the current project]' \
+                  '--local[use .pi/mcp.json in the current project]' \
+                  '--timeout[login timeout]:seconds:' \
+                  '1:server:'
+                ;;
+              list)
+                _arguments '--json[print as JSON]'
+                ;;
+            esac
+          fi
+          ;;
+        service)
+          _arguments \
+            '(- *)-h[show usage]' \
+            '(- *)--help[show usage]' \
+            '1:command:(install uninstall status pair logs restart)' \
+            '*::service argument:->service_argument'
+
+          if [[ -n "$state" ]]; then
+            case "$words[1]" in
+              install)
+                _arguments '--no-tunnel[local network and Tailscale only]'
+                ;;
+              pair)
+                _arguments '--link[also print the pairing link]'
+                ;;
+              logs)
+                _arguments '-n[lines to show]:lines:' '-f[keep following the log]'
+                ;;
+            esac
+          fi
+          ;;
+        remote-control)
+          _arguments '1:command:(enable disable status)'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_pi-bolt "$@"
