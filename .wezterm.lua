@@ -92,10 +92,20 @@ local function is_neovim_process(pane)
   return process_name:match("n?vim") ~= nil
 end
 
--- pi runs as node; the `π - ` title prefix is set by the titlebar-spinner extension
+-- pi runs as node (told apart from other node processes by the `π - ` title the titlebar-spinner
+-- extension writes); the pi-bolt wrapper spawns the `pi-bin` TUI binary. Pi-Bolt writes its
+-- own title after the extension, so the title is not checked for it.
 local function is_pi_process(pane)
   local process_name = pane:get_foreground_process_name()
-  if process_name == nil or not process_name:match("/node$") then
+  if process_name == nil then
+    return false
+  end
+
+  if process_name:match("/pi%-bin$") then
+    return true
+  end
+
+  if not process_name:match("/node$") then
     return false
   end
 
