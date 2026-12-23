@@ -6,26 +6,28 @@
 # animates (the pi titlebar spinner, 12.5 changes/s per session) pins the GUI thread at
 # 100% CPU once a few sessions work at once. PR #8356 prepares those arguments once per
 # rebuild and brought the recomputation from ~95% of the main thread down to ~3%.
-# Until that PR is merged into a released build, WezTerm is built from its commit.
+# PR #7924 adds the kitty graphics protocol's unicode placeholders (U+10EEEE cells), which
+# image previews (pi-image-view, ratatui-image) position images with; without it they
+# render as tofu. Until both are merged into a released build, WezTerm is built from
+# their branches: the first is checked out, the rest are merged on top.
 #
 # `brew upgrade --cask wezterm@nightly` overwrites /Applications/WezTerm.app with the
 # stock build: rerun this script afterwards. Homebrew's symlinks (/opt/homebrew/bin/wezterm*)
 # point into the app bundle, so the CLI follows along.
 #
-# Usage: wezterm-from-source [ref] [--force]
+# Usage: wezterm-from-source [--force]
 #        wezterm-from-source --check
-#   ref     branch, tag, commit or refs/pull/N/head to build (default: PR #8356)
 #   --force quit the running WezTerm without asking; all its panes are terminated
-#   --check tell whether the installed WezTerm already has the fix and the source
-#           build can be dropped; builds nothing
+#   --check tell for each PR whether the installed WezTerm already has it merged and
+#           the source build can be dropped; builds nothing
 set -euo pipefail
 
-pull=8356
+pulls=(8356 7924)
 src="${WEZTERM_SRC:-$HOME/develop/src/wezterm}"
 
-# The manual build can go once two things hold at once: the PR is merged into main,
-# and the commit of the installed build has that merge in its history (a merged PR
-# doesn't help while the installed nightly predates it).
+# The manual build can go once two things hold at once for every PR: it is merged into
+# main, and the commit of the installed build has that merge in its history (a merged
+# PR doesn't help while the installed nightly predates it).
 check_merged() {
 	installed="$(wezterm --version | awk '{print $2}')"
 	installed_sha="${installed##*-}"
@@ -33,38 +35,45 @@ check_merged() {
 		echo "gh is needed to read the PR state" >&2
 		exit 1
 	fi
-
-	pr="$(gh api "repos/wezterm/wezterm/pulls/$pull" 2>/dev/null)"
-	state="$(jq -r .state <<<"$pr")"
-	merge_sha="$(jq -r .merge_commit_sha <<<"$pr")"
-	merged_at="$(jq -r .merged_at <<<"$pr")"
-
-	if [ "$state" != closed ] || [ "$merged_at" = null ]; then
-		echo "PR #$pull is not merged ($state): keep the source build."
-		echo "https://github.com/wezterm/wezterm/pull/$pull"
-		exit 2
-	fi
-
 	[ -d "$src/.git" ] || git clone --quiet --filter=blob:none --no-checkout https://github.com/wezterm/wezterm.git "$src"
-	git -C "$src" fetch --quiet origin "$merge_sha"
-	if ! git -C "$src" cat-file -e "$installed_sha^{commit}" 2>/dev/null \
-		&& ! git -C "$src" fetch --quiet origin "$installed_sha" 2>/dev/null \
-		&& ! git -C "$src" cat-file -e "$installed_sha^{commit}" 2>/dev/null; then
-		echo "PR #$pull is merged ($merged_at), but commit $installed_sha of installed $installed"
-		echo "is not reachable in the upstream repo: it is a build of a pull request branch."
-		echo "Upgrade the cask instead of rebuilding: brew upgrade --cask wezterm@nightly"
-		exit 3
-	fi
-	if git -C "$src" merge-base --is-ancestor "$merge_sha" "$installed_sha" \
-		|| git -C "$src" log --oneline "-n 1" --grep="(#$pull)" "$installed_sha" | grep -q .; then
-		echo "Installed $installed has the fix from PR #$pull (merged $merged_at)."
+	git -C "$src" fetch --quiet origin "$installed_sha" 2>/dev/null || true
+
+	local droppable=1
+	for pull in "${pulls[@]}"; do
+		pr="$(gh api "repos/wezterm/wezterm/pulls/$pull" 2>/dev/null)"
+		state="$(jq -r .state <<<"$pr")"
+		merge_sha="$(jq -r .merge_commit_sha <<<"$pr")"
+		merged_at="$(jq -r .merged_at <<<"$pr")"
+
+		if [ "$state" != closed ] || [ "$merged_at" = null ]; then
+			echo "PR #$pull is not merged ($state): keep the source build."
+			echo "https://github.com/wezterm/wezterm/pull/$pull"
+			droppable=0
+			continue
+		fi
+
+		if ! git -C "$src" cat-file -e "$installed_sha^{commit}" 2>/dev/null; then
+			echo "PR #$pull is merged ($merged_at), but commit $installed_sha of installed $installed"
+			echo "is not reachable in the upstream repo: it is a build of a pull request branch."
+			droppable=0
+			continue
+		fi
+		if git -C "$src" merge-base --is-ancestor "$merge_sha" "$installed_sha" \
+			|| git -C "$src" log --oneline "-n 1" --grep="(#$pull)" "$installed_sha" | grep -q .; then
+			echo "Installed $installed has the fix from PR #$pull (merged $merged_at)."
+			continue
+		fi
+
+		echo "PR #$pull is merged ($merged_at), but installed $installed predates it."
+		droppable=0
+	done
+
+	if [ "$droppable" = 1 ]; then
 		echo "The source build can be dropped: uncomment cask 'wezterm@nightly' in the Brewfile"
 		echo "and run: brew reinstall --cask wezterm@nightly"
 		exit 0
 	fi
-
-	echo "PR #$pull is merged ($merged_at), but installed $installed predates it."
-	echo "Upgrade the cask instead of rebuilding: brew upgrade --cask wezterm@nightly"
+	echo "Upgrade the cask instead of rebuilding once every PR is merged: brew upgrade --cask wezterm@nightly"
 	exit 3
 }
 
@@ -72,8 +81,7 @@ if [ "${1:-}" = --check ]; then
 	check_merged
 fi
 
-ref="${1:-refs/pull/$pull/head}"
-force="${2:-}"
+force="${1:-}"
 app_dir="/Applications"
 dist="$src/dist"
 
@@ -86,10 +94,19 @@ if [ ! -d "$src/.git" ]; then
 fi
 cd "$src"
 
-echo "checking out $ref"
-git fetch --quiet origin "$ref"
+echo "checking out PR #${pulls[0]}"
+git fetch --quiet origin "refs/pull/${pulls[0]}/head"
 git checkout --quiet --detach FETCH_HEAD
 git log --oneline -1
+for pull in "${pulls[@]:1}"; do
+	echo "merging PR #$pull"
+	git fetch --quiet origin "refs/pull/$pull/head"
+	if ! git merge --quiet --no-edit FETCH_HEAD -m "Merge PR #$pull"; then
+		echo "PR #$pull does not merge cleanly onto PR #${pulls[0]}: fix the conflicts in $src and rerun" >&2
+		exit 1
+	fi
+	git log --oneline -1
+done
 
 echo "building (release)"
 MACOSX_DEPLOYMENT_TARGET=10.12 CARGO_INCREMENTAL=0 \
