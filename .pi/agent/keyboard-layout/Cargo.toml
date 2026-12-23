@@ -1,0 +1,11 @@
+[package]
+name = "keyboard-layout"
+version = "0.1.0"
+edition = "2024"
+
+[profile.release]
+strip = true
+
+[dependencies]
+core-foundation = "0.10"
+core-foundation-sys = "0.8"
