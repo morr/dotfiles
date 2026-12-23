@@ -141,7 +141,7 @@ export default function (pi: ExtensionAPI) {
 				return;
 			}
 			const root = ownSessionFile.slice(0, ownSessionFile.lastIndexOf("/", ownSessionFile.lastIndexOf("/") - 1));
-			const sessions = collectSessions(root).filter((session) => session.file !== ownSessionFile);
+			const sessions = collectSessions(root);
 			const entries = runningPiProcesses()
 				.map((process_) => ({ process: process_, session: resolveSession(process_, sessions) }))
 				.filter((item) => item.session !== undefined)
