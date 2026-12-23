@@ -182,6 +182,7 @@ export default function (pi: ExtensionAPI) {
 						if (matchesKey(data, "escape") || matchesKey(data, "return")) return done();
 						if (matchesKey(data, "c")) {
 							execFileSync("pbcopy", { input: fullText });
+						ctx.ui.notify(`Copied ${entries.length} session commands to the clipboard`, "info");
 							tui.requestRender();
 							return;
 						}
