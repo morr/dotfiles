@@ -4,13 +4,15 @@
 // same text in every session and every harness.
 //
 //   wave-prompts.mjs --brief <path> --out <dir> --mode <auto|manual>
-//                     [--wave <path> --escalation <path>]
+//                     [--wave <path> --escalation <path> --prepass <path>]
 //                     --standards "<area>" [--standards "<area>" ...]
 //                     [--spec --spec-facts <path>] [--guidelines] [--simplify --simplify-brief <path>]
 //
 // In `auto` the Standards agents are fixers (Flash, thinking low) and read the
-// two issue-walk protocols; in `manual` the whole wave are finders. Each
-// rendered prompt is printed as one line the spawn uses as is:
+// two issue-walk protocols, and the Simplify and Guidelines axes are the
+// pre-pass — two appliers run one after another before the wave, each awaited;
+// in `manual` the whole wave are finders. Each rendered prompt is printed as
+// one line the spawn uses as is:
 // `<prefix> | <agent type> | <thinking> | <label> | <prompt file>`.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -22,12 +24,12 @@ const opts = { standards: [] };
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
   if (a === "--standards") opts.standards.push(args[++i]);
-  else if (a === "--brief" || a === "--out" || a === "--mode" || a === "--wave" || a === "--escalation" || a === "--spec-facts" || a === "--simplify-brief") opts[a.slice(2)] = args[++i];
+  else if (a === "--brief" || a === "--out" || a === "--mode" || a === "--wave" || a === "--escalation" || a === "--prepass" || a === "--spec-facts" || a === "--simplify-brief") opts[a.slice(2)] = args[++i];
   else if (a === "--spec" || a === "--guidelines" || a === "--simplify") opts[a.slice(2)] = true;
   else { console.error(`wave-prompts.mjs: unknown argument ${a}`); process.exit(2); }
 }
 if (!opts.brief || !opts.out || !opts.standards.length) {
-  console.error('usage: wave-prompts.mjs --brief <path> --out <dir> --mode <auto|manual> --standards "<area>" [--standards "<area>" ...] [--spec --spec-facts <path>] [--guidelines] [--simplify --simplify-brief <path>]');
+  console.error('usage: wave-prompts.mjs --brief <path> --out <dir> --mode <auto|manual> --standards "<area>" [--standards "<area>" ...] [--spec --spec-facts <path>] [--guidelines] [--simplify --simplify-brief <path>] [--wave <path> --escalation <path> --prepass <path>]');
   process.exit(2);
 }
 const mode = opts.mode ?? "manual";
@@ -48,7 +50,11 @@ if (opts.spec && !opts["spec-facts"]) {
   console.error("wave-prompts.mjs: --spec needs --spec-facts (step 3 writes it)");
   process.exit(2);
 }
-for (const [flag, value] of Object.entries({ "--brief": opts.brief, "--wave": opts.wave, "--escalation": opts.escalation, "--spec-facts": opts["spec-facts"], "--simplify-brief": opts["simplify-brief"] })) {
+if (auto && (opts.guidelines || opts.simplify) && !opts.prepass) {
+  console.error("wave-prompts.mjs: --guidelines/--simplify need --prepass in auto (issue-walk/auto/prepass.md)");
+  process.exit(2);
+}
+for (const [flag, value] of Object.entries({ "--brief": opts.brief, "--wave": opts.wave, "--escalation": opts.escalation, "--prepass": opts.prepass, "--spec-facts": opts["spec-facts"], "--simplify-brief": opts["simplify-brief"] })) {
   if (value && !existsSync(value)) {
     console.error(`wave-prompts.mjs: ${flag} ${value} does not exist`);
     process.exit(2);
@@ -78,6 +84,7 @@ const common = {
   simplify_brief: opts["simplify-brief"] ?? "",
   wave: opts.wave ?? "",
   escalation: opts.escalation ?? "",
+  prepass: opts.prepass ?? "",
   spec_facts: opts["spec-facts"] ?? "",
 };
 
@@ -88,10 +95,11 @@ const protocolsBlock = auto ? `\nIn \`auto\`, read \`{{wave}}\` and \`{{escalati
 mkdirSync(opts.out, { recursive: true });
 
 const agents = [];
-const write = (prefix, axis, type, thinking, label, text) => {
+const prepass = [];
+const write = (list, prefix, axis, type, thinking, label, text) => {
   const file = path.join(opts.out, `${prefix}prompt.md`);
   writeFileSync(file, `${text.trim()}\n`);
-  agents.push({ prefix, axis, type, thinking, label, file });
+  list.push({ prefix, axis, type, thinking, label, file });
 };
 
 opts.standards.forEach((area, index) => {
@@ -108,7 +116,7 @@ opts.standards.forEach((area, index) => {
     role,
     return: auto ? returnAuto : returnManual,
   });
-  write(prefix, "standards", auto ? "fixer" : "general-purpose", auto ? "low" : "high", `Standards · ${area}`, text);
+  write(agents, prefix, "standards", auto ? "fixer" : "general-purpose", auto ? "low" : "high", `Standards · ${area}`, text);
 });
 
 if (opts.spec) {
@@ -121,30 +129,54 @@ if (opts.spec) {
       ? "Findings come back as discrete numbered items in the per-finding shape of `{{wave}}`; an escalated finding (escalation line `нужна`) carries its full card — the `{{wave}}` template, all four sections — in the same report: the walker does not request it a second time."
       : returnManual,
   });
-  write("sp-", "spec", "general-purpose", "high", "Spec", text);
+  write(agents, "sp-", "spec", "general-purpose", "high", "Spec", text);
 }
 
-if (opts.guidelines) {
-  const text = render(template("guidelines"), {
-    ...common,
-    prefix: "g-",
-    protocols_block: protocolsBlock,
-    return: auto ? returnAuto : returnManual,
-  });
-  write("g-", "guidelines", "general-purpose", "high", "Guidelines", text);
+const line = (a) => `${a.prefix}prompt.md | ${a.type} | ${a.thinking} | ${a.label} | ${a.file}`;
+const readFirst = "Read `<prompt file>` first — it is your whole prompt; follow it as written.";
+
+if (auto) {
+  // The pre-pass: Simplify first, so the catalog gets the last word.
+  if (opts.simplify) {
+    const text = render(template("prepass-simplify"), {
+      ...common,
+      prefix: "sm-",
+      return: "Applied and left items come back in the shape `{{prepass}}` names; your lens's closing lines — `вне изменённых строк` first, then `мелочь` — are the walker's to print uncounted.",
+    });
+    write(prepass, "sm-", "simplify", "general-purpose", "high", "prepass · Simplify", text);
+  }
+  if (opts.guidelines) {
+    const text = render(template("prepass-guidelines"), {
+      ...common,
+      prefix: "g-",
+      return: "Applied and left items come back in the shape `{{prepass}}` names; your lens's closing lines — the `MASS` rows first, then the settled hits per row — are the walker's to print uncounted.",
+    });
+    write(prepass, "g-", "guidelines", "general-purpose", "high", "prepass · Guidelines", text);
+  }
+} else {
+  if (opts.guidelines) {
+    const text = render(template("guidelines"), {
+      ...common,
+      prefix: "g-",
+      protocols_block: protocolsBlock,
+      return: returnManual,
+    });
+    write(agents, "g-", "guidelines", "general-purpose", "high", "Guidelines", text);
+  }
+  if (opts.simplify) {
+    const text = render(template("simplify"), {
+      ...common,
+      prefix: "sm-",
+      protocols_block: protocolsBlock,
+      return: "Findings come back in the shape `{{simplify}}` names for this mode; its closing lines — `вне изменённых строк` first, then `мелочь` — are the walker's to print uncounted.",
+    });
+    write(agents, "sm-", "simplify", "general-purpose", "high", "Simplify", text);
+  }
 }
 
-if (opts.simplify) {
-  const text = render(template("simplify"), {
-    ...common,
-    prefix: "sm-",
-    protocols_block: protocolsBlock,
-    return: "Findings come back in the shape `{{simplify}}` names for this mode; its closing lines — `вне изменённых строк` first, then `мелочь` — are the walker's to print uncounted.",
-  });
-  write("sm-", "simplify", "general-purpose", "high", "Simplify", text);
+for (const a of prepass) console.log(line(a));
+if (prepass.length) {
+  console.log(`pre-pass: spawn one after another, each awaited before the next — ${readFirst} (${prepass.length} appliers)`);
 }
-
-for (const a of agents) {
-  console.log(`${a.prefix}prompt.md | ${a.type} | ${a.thinking} | ${a.label} | ${a.file}`);
-}
-console.log(`spawn each with the prompt: Read \`<prompt file>\` first — it is your whole prompt; follow it as written. (${agents.length} agents, one message)`);
+for (const a of agents) console.log(line(a));
+console.log(`spawn each with the prompt: ${readFirst} (${agents.length} agents, one message)`);
