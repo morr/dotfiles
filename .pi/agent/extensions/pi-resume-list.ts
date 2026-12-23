@@ -127,6 +127,12 @@ function wrap(text: string, width: number): string[] {
 	return lines;
 }
 
+function sessionsRootOf(sessionFile: string): string | undefined {
+	let dir = sessionFile.slice(0, sessionFile.lastIndexOf("/"));
+	while (dir.includes("/") && !dir.endsWith("/sessions")) dir = dir.slice(0, dir.lastIndexOf("/"));
+	return dir.endsWith("/sessions") ? dir : undefined;
+}
+
 export default function (pi: ExtensionAPI) {
 	pi.registerCommand("pi-resume-list", {
 		description: "Resume commands for the running pi sessions (copy with `c`)",
@@ -140,7 +146,12 @@ export default function (pi: ExtensionAPI) {
 				ctx.ui.notify("This session is not persisted, cannot locate the sessions directory", "error");
 				return;
 			}
-			const root = ownSessionFile.slice(0, ownSessionFile.lastIndexOf("/", ownSessionFile.lastIndexOf("/") - 1));
+			// A forked session (the /worktree one, a subagent's) lives in a subdirectory of its cwd's directory.
+			const root = sessionsRootOf(ownSessionFile);
+			if (!root) {
+				ctx.ui.notify(`Cannot find the sessions directory above ${ownSessionFile}`, "error");
+				return;
+			}
 			const sessions = collectSessions(root);
 			const entries = runningPiProcesses()
 				.map((process_) => ({ process: process_, session: resolveSession(process_, sessions) }))
