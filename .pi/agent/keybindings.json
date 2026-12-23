@@ -1,4 +1,7 @@
 {
   "app.message.copy": ["alt+c", "ctrl+x"],
-  "tui.altScreen.bottom": "super+down"
+  "tui.altScreen.bottom": "super+shift+down",
+  "tui.altScreen.previousPrompt": "super+up",
+  "tui.altScreen.top": "super+shift+up",
+  "tui.altScreen.nextPrompt": "super+down"
 }

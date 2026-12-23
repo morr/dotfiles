@@ -242,11 +242,29 @@ config.keys = {
     mods = "CMD",
     action = wezterm.action.SendKey({ key = "e", mods = "CTRL" }),
   },
-  -- cmd + down - jump to last message (pi) as ctrl+end
+  -- cmd + down - jump to the next user prompt (pi) as super+down
   {
     key = "DownArrow",
     mods = "CMD",
     action = wezterm.action.SendString("\x1b[1;9B"),
+  },
+  -- cmd + shift + down - jump to the latest message (pi) as super+shift+down
+  {
+    key = "DownArrow",
+    mods = "CMD|SHIFT",
+    action = wezterm.action.SendString("\x1b[1;10B"),
+  },
+  -- cmd + up - jump to the previous user prompt (pi) as super+up
+  {
+    key = "UpArrow",
+    mods = "CMD",
+    action = wezterm.action.SendString("\x1b[1;9A"),
+  },
+  -- cmd + shift + up - jump to the beginning of the transcript (pi) as super+shift+up
+  {
+    key = "UpArrow",
+    mods = "CMD|SHIFT",
+    action = wezterm.action.SendString("\x1b[1;10A"),
   },
 
   -- option + del - delete previous word
