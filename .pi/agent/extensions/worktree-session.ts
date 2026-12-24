@@ -4,10 +4,14 @@
  * A pi session's cwd belongs to the session: tools run there, and the project's settings,
  * skills, hooks and AGENTS.md load from there. `cd` moves only the shell, so a worktree made
  * by a project's script is entered by forking the session into it (`SessionManager.forkFrom`)
- * and switching to the fork (`ctx.switchSession`). A tool cannot switch sessions under a
- * running turn, so `enter_worktree` / `exit_worktree` end theirs, and the switch runs from
- * `agent_settled` as the `/worktree` command — the handoff reload-runtime.ts documents.
- * The fork records the session it came from in a `worktree-session` entry; `exit` returns there.
+ * and switching to the fork (`ctx.switchSession`). The return is the same fork the other way,
+ * into the directory the session came from — never a switch back to the session left behind,
+ * which stopped at the entry and holds nothing of what was done in the worktree.
+ * A tool cannot switch sessions under a running turn, so `enter_worktree` / `exit_worktree`
+ * end theirs, and the fork and the switch run from `agent_settled` as the `/worktree` command
+ * — the handoff reload-runtime.ts documents. The fork is taken once the turn has settled, so
+ * the copy ends with the tool result and the model's last words, not with a call left unanswered.
+ * The fork records the directory it came from in a `worktree-session` entry; `exit` reads it.
  */
 
 import { existsSync, realpathSync, statSync } from "node:fs";
@@ -23,15 +27,14 @@ import { Type, type Static } from "typebox";
 const MARKER = "worktree-session";
 
 interface Origin {
-	origin: string;
 	originCwd: string;
 	worktree: string;
 }
 
-interface PendingSwitch {
-	verb: "enter" | "exit";
-	sessionFile: string;
-}
+type PendingSwitch = { verb: "enter"; worktree: string } | { verb: "exit" };
+
+/** What the switched-to session opens with: a prompt that starts a turn, or a note that waits for the user. */
+type Handoff = { kickoff: string } | { note: string };
 
 const enterParameters = Type.Object(
 	{
@@ -40,7 +43,14 @@ const enterParameters = Type.Object(
 	{ additionalProperties: false },
 );
 
-const exitParameters = Type.Object({}, { additionalProperties: false });
+const exitParameters = Type.Object(
+	{
+		continue: Type.Optional(
+			Type.Boolean({ description: "Start a turn in the returned session. Without it the session stops there and waits for the user." }),
+		),
+	},
+	{ additionalProperties: false },
+);
 
 type EnterParams = Static<typeof enterParameters>;
 type ExitParams = Static<typeof exitParameters>;
@@ -63,7 +73,8 @@ function samePath(a: string, b: string): boolean {
 /** Why this session cannot be switched at all, or undefined when it can. */
 function switchRefusal(ctx: ExtensionContext): string | undefined {
 	// A worktree fork records its source as a parent too; the marker is what tells it from a subagent.
-	if (ctx.sessionManager.getHeader()?.parentSession && !originOf(ctx)) {
+	const forked = ctx.sessionManager.getEntries().some((entry) => entry.type === "custom" && entry.customType === MARKER);
+	if (ctx.sessionManager.getHeader()?.parentSession && !forked) {
 		return "This is a subagent session: the worktree switch belongs to the session that spawned it.";
 	}
 	if (!ctx.sessionManager.getSessionFile()) {
@@ -93,45 +104,56 @@ async function resolveWorktree(pi: ExtensionAPI, ctx: ExtensionContext, target: 
 	return path;
 }
 
+/** The latest marker naming a directory other than the current one: the one `exit` returns to. */
 function originOf(ctx: ExtensionContext): Origin | undefined {
 	const entries = ctx.sessionManager.getEntries();
 	for (let i = entries.length - 1; i >= 0; i--) {
 		const entry = entries[i];
-		if (entry.type === "custom" && entry.customType === MARKER) {
-			return entry.data as Origin | undefined;
-		}
+		if (entry.type !== "custom" || entry.customType !== MARKER) continue;
+		const origin = entry.data as Partial<Origin> | undefined;
+		if (typeof origin?.originCwd !== "string" || samePath(origin.originCwd, ctx.cwd)) continue;
+		if (typeof origin.worktree !== "string") continue;
+		return origin as Origin;
 	}
 	return undefined;
 }
 
-function forkInto(ctx: ExtensionContext, worktree: string): string {
+/** A copy of the whole conversation, set down in another directory, told where it came from when it is a worktree fork. */
+function forkInto(ctx: ExtensionContext, cwd: string, marker?: Origin): string {
 	const source = ctx.sessionManager.getSessionFile();
-	if (!source) throw new Error("This session is not persisted: there is nothing to fork into the worktree.");
-	const fork = SessionManager.forkFrom(source, worktree);
-	fork.appendCustomEntry(MARKER, { origin: source, originCwd: ctx.cwd, worktree });
-	return fork.getSessionFile() ?? "";
+	if (!source) throw new Error("This session is not persisted: there is nothing to fork.");
+	// A custom session directory is not the default one of the directory forked into; without it
+	// the fork lands there and a pi started with --session-dir never sees it.
+	const sessionDir = (ctx.sessionManager as SessionManager).getCustomSessionDir();
+	const fork = SessionManager.forkFrom(source, cwd, sessionDir);
+	const sessionFile = fork.getSessionFile();
+	if (!sessionFile) throw new Error(`The fork into ${cwd} got no session file.`);
+	if (marker) fork.appendCustomEntry(MARKER, marker);
+	return sessionFile;
 }
 
-async function switchTo(ctx: ExtensionCommandContext, sessionFile: string, kickoff: () => string | undefined) {
+async function switchTo(ctx: ExtensionCommandContext, sessionFile: string, handoff: Handoff) {
 	// After a switch the calling ctx is stale and throws on use; only the cancelled branch
 	// leaves it alive.
 	const result = await ctx.switchSession(sessionFile, {
 		withSession: async (replaced) => {
-			const message = kickoff();
-			if (message) await replaced.sendUserMessage(message);
+			if ("kickoff" in handoff) await replaced.sendUserMessage(handoff.kickoff);
+			else await replaced.sendMessage({ customType: MARKER, content: handoff.note, display: true });
 		},
 	});
 	if (result.cancelled) ctx.ui.notify("Another extension cancelled the switch; the session stayed.", "warning");
 }
 
+const returnedNote = (worktree: string, cwd: string) =>
+	`Вернулись из worktree ${worktree} в ${cwd}: рабочий каталог снова он. Worktree и его ветка на месте — их убирает скрипт проекта, не эта команда.`;
+
 export default function worktreeSession(pi: ExtensionAPI) {
 	let pending: PendingSwitch | undefined;
-	// The kickoff a tool queued for the switch it requested; read by the command that performs it
-	let requestedKickoff: string | undefined;
-	const takeKickoff = () => {
-		const kickoff = requestedKickoff;
-		requestedKickoff = undefined;
-		return kickoff;
+	let requestedContinuation: boolean | undefined;
+	const takeContinuation = () => {
+		const continuation = requestedContinuation;
+		requestedContinuation = undefined;
+		return continuation ?? false;
 	};
 
 	const enter = async (ctx: ExtensionCommandContext, target: string) => {
@@ -141,22 +163,22 @@ export default function worktreeSession(pi: ExtensionAPI) {
 			ctx.ui.notify(refusal, "error");
 			return;
 		}
-		if (existsSync(target) && statSync(target).isFile()) {
-			await switchTo(ctx, target, () => takeKickoff());
-			return;
-		}
 		let worktree: string;
+		let sessionFile: string;
 		try {
 			worktree = await resolveWorktree(pi, ctx, target);
+			if (samePath(worktree, ctx.cwd)) {
+				ctx.ui.notify(`The session already works in ${worktree}.`, "info");
+				return;
+			}
+			sessionFile = forkInto(ctx, worktree, { originCwd: ctx.cwd, worktree });
 		} catch (error) {
 			ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
 			return;
 		}
-		if (samePath(worktree, ctx.cwd)) {
-			ctx.ui.notify(`The session already works in ${worktree}.`, "info");
-			return;
-		}
-		await switchTo(ctx, forkInto(ctx, worktree), () => takeKickoff());
+		await switchTo(ctx, sessionFile, {
+			kickoff: `Сессия перенесена в worktree ${worktree}: рабочий каталог теперь он, все пути и команды дальше — внутри него. Продолжай с того места, где остановился.`,
+		});
 	};
 
 	const exit = async (ctx: ExtensionCommandContext) => {
@@ -166,11 +188,26 @@ export default function worktreeSession(pi: ExtensionAPI) {
 			ctx.ui.notify("This session was not entered from another one: there is nothing to return to.", "warning");
 			return;
 		}
-		if (!existsSync(origin.origin)) {
-			ctx.ui.notify(`The session this one came from is gone: ${origin.origin}`, "error");
+		if (!existsSync(origin.originCwd)) {
+			ctx.ui.notify(`The directory this session came from is gone: ${origin.originCwd}`, "error");
 			return;
 		}
-		await switchTo(ctx, origin.origin, () => takeKickoff());
+		const continuation = takeContinuation();
+		let sessionFile: string;
+		try {
+			sessionFile = forkInto(ctx, origin.originCwd);
+		} catch (error) {
+			ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
+			return;
+		}
+		const returned = returnedNote(origin.worktree, origin.originCwd);
+		await switchTo(
+			ctx,
+			sessionFile,
+			continuation
+				? { kickoff: `${returned} Продолжай с того места, где остановился.` }
+				: { note: returned },
+		);
 	};
 
 	const list = async (ctx: ExtensionCommandContext) => {
@@ -223,14 +260,12 @@ export default function worktreeSession(pi: ExtensionAPI) {
 				return failure(error instanceof Error ? error.message : String(error));
 			}
 			if (samePath(worktree, ctx.cwd)) return failure(`The session already works in ${worktree}.`);
-			const sessionFile = forkInto(ctx, worktree);
-			requestedKickoff = `Сессия перенесена в worktree ${worktree}: рабочий каталог теперь он, все пути и команды дальше — внутри него. Продолжай с того места, где остановился.`;
-			pending = { verb: "enter", sessionFile };
+			pending = { verb: "enter", worktree };
 			return {
 				...text(
 					`The session forks into ${worktree} when this turn ends — stop here and end the turn: the next one runs inside the worktree, and every path from then on is relative to it. Leave with exit_worktree.`,
 				),
-				details: { worktree, sessionFile },
+				details: { worktree },
 				terminate: true,
 			};
 		},
@@ -240,17 +275,19 @@ export default function worktreeSession(pi: ExtensionAPI) {
 		name: "exit_worktree",
 		label: "Exit worktree",
 		description:
-			"Return from a worktree to the session enter_worktree came from, when the turn ends. The worktree, its branch and its servers stay — the project's worktree script removes them. End the turn right after calling it.",
+			"Return from a worktree to the directory enter_worktree came from when the turn ends; the conversation goes along, with everything done in the worktree. The worktree, its branch and its servers stay — the project's worktree script removes them. End the turn right after calling it. The session then stops and waits for the user; pass continue: true when work remains after the return, such as removing the worktree.",
 		parameters: exitParameters,
-		async execute(_toolCallId, _params: ExitParams, _signal, _onUpdate, ctx) {
+		async execute(_toolCallId, params: ExitParams, _signal, _onUpdate, ctx) {
 			const origin = originOf(ctx);
 			if (!origin) return failure("This session was not entered from another one: there is nothing to return to.");
-			if (!existsSync(origin.origin)) return failure(`The session this one came from is gone: ${origin.origin}`);
-			requestedKickoff = `Вернулись из worktree ${origin.worktree} в ${origin.originCwd}: рабочий каталог снова он. Worktree и его ветка на месте — их убирает скрипт проекта, не эта команда.`;
-			pending = { verb: "exit", sessionFile: origin.origin };
+			if (!existsSync(origin.originCwd)) return failure(`The directory this session came from is gone: ${origin.originCwd}`);
+			requestedContinuation = params.continue ?? false;
+			pending = { verb: "exit" };
 			return {
 				...text(
-					`The session returns to ${origin.originCwd} when this turn ends — stop here and end the turn. The worktree and its branch stay in place until the project's worktree script removes them.`,
+					params.continue
+						? `The conversation returns to ${origin.originCwd} when this turn ends, and the next one runs there — stop here and end the turn. The worktree and its branch stay in place until the project's worktree script removes them.`
+						: `The conversation returns to ${origin.originCwd} when this turn ends and the session stops there — stop here and end the turn. The worktree and its branch stay in place until the project's worktree script removes them.`,
 				),
 				details: { origin: origin.originCwd, worktree: origin.worktree },
 				terminate: true,
@@ -264,8 +301,7 @@ export default function worktreeSession(pi: ExtensionAPI) {
 		if (!pending) return;
 		const target = pending;
 		pending = undefined;
-		const command = target.verb === "exit" ? "/worktree exit" : `/worktree enter ${target.sessionFile}`;
+		const command = target.verb === "exit" ? "/worktree exit" : `/worktree enter ${target.worktree}`;
 		pi.sendUserMessage(command, { expandPromptTemplates: true });
 	});
 }
-
