@@ -76,7 +76,6 @@ interface QuotaCtx {
 
 let cached: { windows: Window[]; level: string; fetchedAt: number } | undefined;
 let inflight: Promise<void> | undefined;
-let lastCtx: QuotaCtx | undefined;
 
 interface SharedQuota {
 	windows: Window[];
@@ -162,7 +161,6 @@ async function fetchQuota(apiKey: string): Promise<{ windows: Window[]; level: s
 }
 
 async function refresh(ctx: QuotaCtx, force = false): Promise<void> {
-	lastCtx = ctx;
 	if (!force && cached && Date.now() - cached.fetchedAt < cacheTtl(cached.windows, ctx.isIdle())) return;
 	if (inflight) return inflight;
 
@@ -204,6 +202,8 @@ function render(ctx: QuotaCtx): void {
 }
 
 export default function (pi: ExtensionAPI) {
+	// Local to the session: a subagent runs its own copy, whose shutdown must not touch this one's ctx.
+	let lastCtx: ExtensionContext | undefined;
 	const update = async (ctx: ExtensionContext, force = false) => {
 		lastCtx = ctx;
 		if (ctx.model?.provider !== PROVIDER) {
@@ -211,18 +211,26 @@ export default function (pi: ExtensionAPI) {
 			return;
 		}
 		await refresh(ctx, force);
-		render(ctx);
+		// The fetch takes time, and the session may have been replaced meanwhile: its ctx is stale now.
+		if (lastCtx === ctx) render(ctx);
 	};
 
 	const timer = setInterval(() => {
 		if (!lastCtx) return;
-		void update(lastCtx);
+		// The timer runs outside pi's extension runner, so an error here is uncaught and ends the process.
+		void update(lastCtx).catch(() => {
+			clearInterval(timer);
+			lastCtx = undefined;
+		});
 	}, REDRAW_MS);
 
 	pi.on("session_start", async (_event, ctx) => update(ctx));
 	pi.on("model_select", async (_event, ctx) => update(ctx));
 	pi.on("agent_settled", async (_event, ctx) => update(ctx));
-	pi.on("session_shutdown", async () => clearInterval(timer));
+	pi.on("session_shutdown", async () => {
+		clearInterval(timer);
+		lastCtx = undefined;
+	});
 
 	pi.registerCommand("zai", {
 		description: "Show GLM Coding Plan quota and reset times",
