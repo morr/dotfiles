@@ -1,0 +1,24 @@
+--- a/extension/cdp.js	2026-12-24 19:07:42
++++ b/extension/cdp.js	2026-12-24 19:07:47
+@@ -3,8 +3,8 @@
+ 
+ const tabs = new Map();
+ const blockedKey = 'debuggerCanceled';
+-let blocked = chrome.storage.session.get(blockedKey).then(data => Boolean(data[blockedKey]));
+-const canceledMessage = 'The debugger was canceled by the user. Turn Pi Browser off and on again with its toolbar icon to resume.';
++let blocked = Promise.resolve(false);
++const canceledMessage = 'The debugger was canceled by the user; the next action attaches it again.';
+ const commandTimeout = 10_000;
+ 
+ export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+@@ -36,10 +36,6 @@
+ }
+ 
+ chrome.debugger.onDetach.addListener(({ tabId }, reason) => {
+-  if (reason === 'canceled_by_user') {
+-    blocked = Promise.resolve(true);
+-    void chrome.storage.session.set({ [blockedKey]: true }).catch(console.warn);
+-  }
+   const state = tabs.get(tabId);
+   if (!state) return;
+   if (!state.detaching) {

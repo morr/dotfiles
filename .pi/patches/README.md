@@ -27,3 +27,11 @@ editor only, so the questionnaire dialog dropped the key and nothing could be pa
 "Type something.". The dialog now reads the clipboard itself (`pbpaste`) and pastes the text into
 the inline answer and the notes editor as a terminal paste. Text only: a picture in the clipboard is
 not pasted here.
+
+## `@dpaluy/pi-browser`: `cancel-detaches-once.patch`
+
+Chrome's **Cancel** on the "started debugging this browser" bar detached the tab and made the
+extension refuse every action until the Pi Browser icon was clicked off and on — the refusal was kept
+in the browser's session storage, so it outlived the tab and lasted until Chrome quit. Now Cancel
+detaches that one tab and fails the action in flight; the next action attaches again. Turning the
+browser off for good stays with the toolbar icon.
