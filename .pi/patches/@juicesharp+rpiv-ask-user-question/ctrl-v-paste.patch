@@ -1,0 +1,52 @@
+--- a/state/questionnaire-session.ts
++++ b/state/questionnaire-session.ts
+@@ -1,5 +1,6 @@
++import { execFileSync } from "node:child_process";
+ import type { Theme } from "@earendil-works/pi-coding-agent";
+-import type { Editor, OverlayHandle, TUI } from "@earendil-works/pi-tui";
++import { matchesKey, type Editor, type OverlayHandle, type TUI } from "@earendil-works/pi-tui";
+ import { COLLAPSE_KEY_OFF, formatKeySpecForDisplay } from "../config.ts";
+ import type { QuestionData, QuestionnaireResult, QuestionParams } from "../tool/types.ts";
+ import type { WrappingSelectItem } from "../view/components/wrapping-select.ts";
+@@ -158,6 +159,11 @@
+ 
+ 	dispatch(data: string): void {
+ 		if (this.inputEditorOpen) return;
++		const editor = this.pasteTarget(data);
++		if (editor) {
++			this.pasteFromClipboard(editor);
++			return;
++		}
+ 		const action = routeKey(data, this.state, this.runtime());
+ 		if (action.kind === "ignore") {
+ 			this.handleIgnoreInline(data);
+@@ -166,6 +172,29 @@
+ 		this.commit(action);
+ 	}
+ 
++	/**
++	 * The editor `app.clipboard.pasteImage` pastes into: Pi binds that action for the main
++	 * editor only, so the key never reaches a headless Editor as text.
++	 */
++	private pasteTarget(data: string): Editor | undefined {
++		if (!matchesKey(data, "ctrl+v" as Parameters<typeof matchesKey>[1])) return undefined;
++		if (this.state.collapsed) return undefined;
++		if (this.state.notesVisible) return this.notesInput;
++		return this.state.inputMode ? this.inlineInput : undefined;
++	}
++
++	private pasteFromClipboard(editor: Editor): void {
++		let text = "";
++		try {
++			text = execFileSync("pbpaste", { encoding: "utf8", timeout: 1_000 });
++		} catch {
++			return;
++		}
++		if (!text) return;
++		editor.handleInput(`\u001b[200~${text}\u001b[201~`);
++		if (editor === this.inlineInput) this.viewAdapter.apply(this.state);
++	}
++
+ 	private commit(action: QuestionnaireAction): void {
+ 		const result = reduce(this.state, action, this.applyContext());
+ 		this.state = result.state;

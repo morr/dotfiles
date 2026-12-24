@@ -3,6 +3,8 @@
 `pi update` and a reinstall of an extension replace the packages under `~/.pi/agent/npm/node_modules`
 with the pristine ones; `.pi/patches/apply.sh` puts the patches back. It is safe to run again: an
 applied patch is reported as `kept`, a package that drifted from the patched version as `CONFLICT`.
+It is the `postinstall` of `~/.pi/agent/npm/package.json`, so every package install or update runs it;
+a `CONFLICT` fails that install until the patch is ported. Run `pi-bolt compile` after it.
 
 Each directory is a package path with `/` written as `+`.
 
@@ -17,3 +19,11 @@ so that the indented line still fits the terminal.
 The `agent` tool rejects a call that has no `description`, and the model repeats the whole call a
 moment later with one. The field is made optional: without it the first five words of the prompt label
 the agent in the widget and in the completion notice.
+
+## `@juicesharp/rpiv-ask-user-question`: `ctrl-v-paste.patch`
+
+Pi binds `app.clipboard.pasteImage` (`ctrl+v`, and `cmd+v` through the WezTerm config) for the main
+editor only, so the questionnaire dialog dropped the key and nothing could be pasted into
+"Type something.". The dialog now reads the clipboard itself (`pbpaste`) and pastes the text into
+the inline answer and the notes editor as a terminal paste. Text only: a picture in the clipboard is
+not pasted here.
