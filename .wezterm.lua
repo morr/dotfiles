@@ -410,11 +410,16 @@ local GUARD_STATUS_PRIORITY = { "fail", "running", "pass" }
 local OVERMIND_TITLE_COLOR = "#c4a7e7"
 
 -- pi prefixes the pane title with a braille spinner while it is working, fed by the
--- ~/.pi/agent/extensions/titlebar-spinner extension: the spinner is the "busy" signal.
-local BUSY_TITLE_GLYPHS = {
-  pi = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" },
-}
+-- ~/.pi/agent/extensions/titlebar-spinner extension: any braille codepoint in the title
+-- is the "busy" signal, so the frame list is not duplicated here.
 local BUSY_TITLE_COLOR = GUARD_STATUS_COLORS.running
+-- the mauve of the theme's accent (the `Agents` label of the subagent tree), for a tab
+-- whose session has a running subagent; the `pi_subagents` user var ("1" or "0" — wezterm
+-- never deletes a var, and an empty string is truthy in Lua) tells it from the main
+-- agent's own spinner.
+local SUBAGENTS_TITLE_COLOR = "#ca9ee6"
+-- the theme's peach, for ask_user_question waiting on an answer
+local QUESTION_TITLE_COLOR = "#ef9f76"
 
 -- pi paints the editor border and the `thinking` segment of its powerline bar with
 -- the thinking-level colour; the tab takes the same colours. The level arrives as the
@@ -427,8 +432,8 @@ local PI_THINKING_LEVEL_COLORS = {
 }
 
 local function agent_busy(title)
-  for _, glyph in ipairs(BUSY_TITLE_GLYPHS.pi) do
-    if title:find(glyph, 1, true) then
+  for _, codepoint in utf8.codes(title) do
+    if codepoint >= 0x2800 and codepoint <= 0x28FF then
       return true
     end
   end
@@ -436,12 +441,25 @@ local function agent_busy(title)
   return false
 end
 
+local function question_pending(title)
+  return title:sub(1, 1) == "?"
+end
+
 local function title_color(tab)
-  if agent_busy(tab.active_pane.title) then
+  local title = tab.active_pane.title
+  if question_pending(title) then
+    return QUESTION_TITLE_COLOR
+  end
+
+  if agent_busy(title) then
+    if tab.active_pane.user_vars.pi_subagents == "1" then
+      return SUBAGENTS_TITLE_COLOR
+    end
+
     return BUSY_TITLE_COLOR
   end
 
-  if tab.active_pane.title:find("overmind", 1, true) then
+  if title:find("overmind", 1, true) then
     return OVERMIND_TITLE_COLOR
   end
 end
@@ -483,27 +501,25 @@ wezterm.on("format-tab-title", function(tab)
   end
   title = string.format("%d: %s%s", tab.tab_index + 1, unseen_output and "* " or "", title)
 
-  if guard_color == nil then
-    local color = title_color(tab)
-    if color == nil then
-      color = PI_THINKING_LEVEL_COLORS[tab.active_pane.user_vars.pi_thinking]
-    end
-    if color == nil then
-      return title
-    end
+  local color = title_color(tab) or PI_THINKING_LEVEL_COLORS[tab.active_pane.user_vars.pi_thinking]
 
-    return {
-      { Foreground = { Color = color } },
-      { Text = title },
-    }
+  if guard_color == nil and color == nil then
+    return title
   end
 
-  return {
-    { Foreground = { Color = guard_color } },
-    { Text = "●" },
-    "ResetAttributes",
-    { Text = " " .. title },
-  }
+  local cells = {}
+  if guard_color ~= nil then
+    table.insert(cells, { Foreground = { Color = guard_color } })
+    table.insert(cells, { Text = "●" })
+    table.insert(cells, "ResetAttributes")
+    table.insert(cells, { Text = " " })
+  end
+
+  if color ~= nil then
+    table.insert(cells, { Foreground = { Color = color } })
+  end
+  table.insert(cells, { Text = title })
+  return cells
 end)
 -- cmd + z - undo (pi editor, zsh readline) as ctrl+_
 table.insert(config.keys, {

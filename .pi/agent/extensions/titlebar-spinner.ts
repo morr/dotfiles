@@ -1,17 +1,31 @@
 /**
  * Titlebar Spinner Extension
  *
- * Shows a braille spinner animation in the terminal title while the agent is working.
- * Uses `ctx.ui.setTitle()` to update the terminal title via the extension API.
- *
- * Usage:
- *   pi --extension examples/extensions/titlebar-spinner.ts
+ * Marks the terminal title with what the session is doing, so ~/.wezterm.lua can colour
+ * the tab: a braille spinner while the agent works, `?` while the agent waits for an
+ * answer to ask_user_question. Running subagents are reported through the `pi_subagents`
+ * pane user var, since the spinner glyph alone cannot tell them from the main agent.
  */
 
+import { closeSync, openSync, writeSync } from "node:fs";
 import path from "node:path";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const BRAILLE_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+const QUESTION_TOOL = "ask_user_question";
+const FRAME_MS = 80;
+const SUBAGENTS_USER_VAR = "pi_subagents";
+
+// The TUI owns stdout; the tty is written to directly so the escape reaches the terminal.
+function reportSubagentsRunning(running: boolean) {
+	const fd = openSync("/dev/tty", "w");
+	try {
+		const value = Buffer.from(running ? "1" : "0").toString("base64");
+		writeSync(fd, `\x1b]1337;SetUserVar=${SUBAGENTS_USER_VAR}=${value}\x07`);
+	} finally {
+		closeSync(fd);
+	}
+}
 
 function getBaseTitle(pi: ExtensionAPI): string {
 	const cwd = path.basename(process.cwd());
@@ -22,61 +36,109 @@ function getBaseTitle(pi: ExtensionAPI): string {
 export default function (pi: ExtensionAPI) {
 	let timer: ReturnType<typeof setInterval> | null = null;
 	let frameIndex = 0;
+	let agentRunning = false;
+	let questionPending = false;
+	const runningSubagents = new Set<string>();
 
-	function stopAnimation(ctx: ExtensionContext) {
-		if (timer) {
-			clearInterval(timer);
-			timer = null;
+	// Written to stdout directly rather than through ctx.ui.setTitle, which skips a
+	// title it believes is already set.
+	const writeTitle = (glyph: string) => {
+		process.stdout.write(`\x1b]0;${glyph}${getBaseTitle(pi)}\x07`);
+	};
+
+	function currentGlyph(): string | null {
+		if (questionPending) return "? ";
+		if (agentRunning || runningSubagents.size > 0) return `${BRAILLE_FRAMES[frameIndex % BRAILLE_FRAMES.length]} `;
+		return null;
+	}
+
+	function render() {
+		const glyph = currentGlyph();
+		if (glyph === null) {
+			if (timer !== null) {
+				clearInterval(timer);
+				timer = null;
+			}
+			frameIndex = 0;
+			writeTitle("");
+			return;
 		}
-		frameIndex = 0;
-		ctx.ui.setTitle(getBaseTitle(pi));
+
+		// Pi-Bolt writes its own title after session events and does so asynchronously,
+		// so every frame re-asserts ours instead of trusting one write.
+		writeTitle(glyph);
+		if (timer === null) {
+			timer = setInterval(() => {
+				frameIndex++;
+				const next = currentGlyph();
+				if (next === null) {
+					render();
+					return;
+				}
+				writeTitle(next);
+			}, FRAME_MS);
+		}
 	}
 
-	function startAnimation(ctx: ExtensionContext) {
-		stopAnimation(ctx);
-		cancelTitleRestore();
-		timer = setInterval(() => {
-			const frame = BRAILLE_FRAMES[frameIndex % BRAILLE_FRAMES.length];
-			const cwd = path.basename(process.cwd());
-			const session = pi.getSessionName();
-			const title = session ? `${frame} π - ${session} - ${cwd}` : `${frame} π - ${cwd}`;
-			ctx.ui.setTitle(title);
-			frameIndex++;
-		}, 80);
+	pi.on("agent_start", async () => {
+		agentRunning = true;
+		render();
+	});
+
+	pi.on("agent_settled", async () => {
+		agentRunning = false;
+		render();
+	});
+
+	pi.on("tool_execution_start", async (event) => {
+		if (event.toolName !== QUESTION_TOOL) return;
+		questionPending = true;
+		render();
+	});
+
+	pi.on("tool_execution_end", async (event) => {
+		if (event.toolName !== QUESTION_TOOL) return;
+		questionPending = false;
+		render();
+	});
+
+	pi.on("session_shutdown", async () => {
+		runningSubagents.clear();
+		agentRunning = false;
+		questionPending = false;
+		reportSubagentsRunning(false);
+		render();
+	});
+
+	pi.on("session_start", async () => {
+		reportSubagentsRunning(false);
+	});
+
+	pi.events.on("subagents:started", (agent: { id: string }) => {
+		runningSubagents.add(agent.id);
+		reportSubagentsRunning(true);
+		render();
+	});
+
+	for (const event of ["subagents:completed", "subagents:failed"] as const) {
+		pi.events.on(event, (agent: { id: string }) => {
+			runningSubagents.delete(agent.id);
+			reportSubagentsRunning(runningSubagents.size > 0);
+			render();
+		});
 	}
 
-	pi.on("agent_start", async (_event, ctx) => {
-		startAnimation(ctx);
-	});
-
-	pi.on("agent_settled", async (_event, ctx) => {
-		stopAnimation(ctx);
-	});
-
-	pi.on("session_shutdown", async (_event, ctx) => {
-		stopAnimation(ctx);
-	});
-
-	// Pi-Bolt writes its own title after these events, and async, so retry a few times;
-	// written to stdout directly because ctx.ui.setTitle skips a title it already set.
+	// Pi-Bolt writes its own title after these events, and async, so retry a few times.
 	const restoreDelaysMs = [0, 200, 800, 2000];
 	let restoreTimers: ReturnType<typeof setTimeout>[] = [];
-	const cancelTitleRestore = () => {
-		for (const timer of restoreTimers) clearTimeout(timer);
-		restoreTimers = [];
-	};
-	const restoreTitleLater = () => {
-		cancelTitleRestore();
-		for (const delay of restoreDelaysMs) {
-			restoreTimers.push(
-				setTimeout(() => process.stdout.write(`\x1b]0;${getBaseTitle(pi)}\x07`), delay),
-			);
-		}
-	};
-
 	for (const event of ["session_start", "session_info_changed"] as const) {
 		pi.on(event, async () => {
-			restoreTitleLater();
+			for (const timer of restoreTimers) clearTimeout(timer);
+			restoreTimers = [];
+			if (currentGlyph() !== null) return;
+			for (const delay of restoreDelaysMs) {
+				restoreTimers.push(setTimeout(() => writeTitle(""), delay));
+			}
 		});
 	}
 }
