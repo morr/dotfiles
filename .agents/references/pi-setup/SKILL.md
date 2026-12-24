@@ -5,7 +5,7 @@ description: How pi is set up on this machine — two executables over one agent
 
 # pi setup
 
-Two executables share one agent directory, `~/.pi/agent`: **pi-bolt** (`~/.local/bin/pi-bolt`, a binary with the extensions compiled in) and the managed **pi** (`~/.pi/agent/bin/pi`, the release under `~/.pi/agent/install/releases/<version>/` that `pi update` swaps). `.zshrc` defines `pi` as pi-bolt and `pi-original` as the managed one. Whatever either installs lands in the same place, so a change made for one applies to the other.
+Two executables share one agent directory, `~/.pi/agent`: **pi-bolt** (`~/.local/bin/pi-bolt`, a binary with the extensions compiled in) and the managed **pi** (`~/.pi/agent/bin/pi`, the release under `~/.pi/agent/install/releases/<version>/` that `pi update` swaps), reached by its full path or as `pi` through the `~/bin/pi` symlink. Whatever either installs lands in the same place, so a change made for one applies to the other.
 
 ## Where configuration lives
 

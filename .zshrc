@@ -112,8 +112,6 @@ alias minisnap="cd ~/develop/minisnap/"
 #-------------------------------------------------------------------------------
 alias psf='ps aux|grep $1'
 alias ll='ls -lAh'
-alias pi='pi-bolt'
-alias pi-original='~/.pi/agent/bin/pi'
 
 #-------------------------------------------------------------------------------
 # rails aliases
