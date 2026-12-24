@@ -5,6 +5,11 @@
  * the tab: a braille spinner while the agent works, `?` while the agent waits for an
  * answer to ask_user_question. Running subagents are reported through the `pi_subagents`
  * pane user var, since the spinner glyph alone cannot tell them from the main agent.
+ *
+ * A subagent loads the user's extensions into its own session, in this process, so this
+ * factory runs once more for it: that instance would write the subagent's name into the
+ * tab. The main session starts before any subagent can, so the first instance to see a
+ * `session_start` in the process owns the terminal title.
  */
 
 import { closeSync, openSync, writeSync } from "node:fs";
@@ -15,6 +20,8 @@ const BRAILLE_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", 
 const QUESTION_TOOL = "ask_user_question";
 const FRAME_MS = 80;
 const SUBAGENTS_USER_VAR = "pi_subagents";
+
+let terminalOwnerClaimed = false;
 
 // The TUI owns stdout; the tty is written to directly so the escape reaches the terminal.
 function reportSubagentsRunning(running: boolean) {
@@ -39,10 +46,12 @@ export default function (pi: ExtensionAPI) {
 	let agentRunning = false;
 	let questionPending = false;
 	const runningSubagents = new Set<string>();
+	let ownsTerminal = false;
 
 	// Written to stdout directly rather than through ctx.ui.setTitle, which skips a
 	// title it believes is already set.
 	const writeTitle = (glyph: string) => {
+		if (!ownsTerminal) return;
 		process.stdout.write(`\x1b]0;${glyph}${getBaseTitle(pi)}\x07`);
 	};
 
@@ -53,6 +62,7 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	function render() {
+		if (!ownsTerminal) return;
 		const glyph = currentGlyph();
 		if (glyph === null) {
 			if (timer !== null) {
@@ -111,10 +121,14 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("session_start", async () => {
+		if (terminalOwnerClaimed) return;
+		terminalOwnerClaimed = true;
+		ownsTerminal = true;
 		reportSubagentsRunning(false);
 	});
 
 	pi.events.on("subagents:started", (agent: { id: string }) => {
+		if (!ownsTerminal) return;
 		runningSubagents.add(agent.id);
 		reportSubagentsRunning(true);
 		render();
@@ -122,6 +136,7 @@ export default function (pi: ExtensionAPI) {
 
 	for (const event of ["subagents:completed", "subagents:failed"] as const) {
 		pi.events.on(event, (agent: { id: string }) => {
+			if (!ownsTerminal) return;
 			runningSubagents.delete(agent.id);
 			reportSubagentsRunning(runningSubagents.size > 0);
 			render();
