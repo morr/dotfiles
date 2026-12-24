@@ -93,15 +93,16 @@ local function is_neovim_process(pane)
 end
 
 -- pi runs as node (told apart from other node processes by the `π - ` title the titlebar-spinner
--- extension writes); the pi-bolt wrapper spawns the `pi-bin` TUI binary. Pi-Bolt writes its
--- own title after the extension, so the title is not checked for it.
+-- extension writes); the pi-bolt wrapper spawns the `pi` TUI binary (`pi-bin` before the
+-- 2026-12-24 build). Pi-Bolt writes its own title after the extension, so the title is not
+-- checked for it.
 local function is_pi_process(pane)
   local process_name = pane:get_foreground_process_name()
   if process_name == nil then
     return false
   end
 
-  if process_name:match("/pi%-bin$") then
+  if process_name:match("/pi%-bin$") or process_name:match("/pi$") then
     return true
   end
 
