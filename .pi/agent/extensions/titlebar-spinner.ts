@@ -9,12 +9,13 @@
  * A subagent loads the user's extensions into its own session, in this process, so this
  * factory runs once more for it: that instance would write the subagent's name into the
  * tab. The main session starts before any subagent can, so the first instance to see a
- * `session_start` in the process owns the terminal title.
+ * `session_start` in the process owns the terminal title. Only a TUI session ever claims it:
+ * in `pi -p` there is no tty to reach, and a title written to stdout lands in the answer.
  */
 
 import { closeSync, openSync, writeSync } from "node:fs";
 import path from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 const BRAILLE_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const QUESTION_TOOL = "ask_user_question";
@@ -25,7 +26,12 @@ let terminalOwnerClaimed = false;
 
 // The TUI owns stdout; the tty is written to directly so the escape reaches the terminal.
 function reportSubagentsRunning(running: boolean) {
-	const fd = openSync("/dev/tty", "w");
+	let fd: number;
+	try {
+		fd = openSync("/dev/tty", "w");
+	} catch {
+		return;
+	}
 	try {
 		const value = Buffer.from(running ? "1" : "0").toString("base64");
 		writeSync(fd, `\x1b]1337;SetUserVar=${SUBAGENTS_USER_VAR}=${value}\x07`);
@@ -118,10 +124,18 @@ export default function (pi: ExtensionAPI) {
 		questionPending = false;
 		reportSubagentsRunning(false);
 		render();
+		// The ctx is stale from here on, and the frame and restore timers would still call it.
+		ownsTerminal = false;
+		if (timer !== null) {
+			clearInterval(timer);
+			timer = null;
+		}
+		for (const restore of restoreTimers) clearTimeout(restore);
+		restoreTimers = [];
 	});
 
-	pi.on("session_start", async () => {
-		if (terminalOwnerClaimed) return;
+	pi.on("session_start", async (_event, ctx: ExtensionContext) => {
+		if (terminalOwnerClaimed || ctx.mode !== "tui") return;
 		terminalOwnerClaimed = true;
 		ownsTerminal = true;
 		reportSubagentsRunning(false);
