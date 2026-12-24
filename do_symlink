@@ -18,10 +18,12 @@ files = %w[
   .pi/agent/models.json
   .pi/agent/themes
   .pi/agent/extensions
+  .pi/agent/npm/package.json
   .mcp.json
   .agents/mcp.json
   .oh-my-zsh/custom/completions/_cargo
   .oh-my-zsh/custom/completions/_worktree
+  .oh-my-zsh/custom/completions/_pi-bolt
   Library/LaunchAgents/com.morr.ssh-tunnel.plist
   Library/LaunchAgents/com.morr.mcp-autorestart.plist
 ]

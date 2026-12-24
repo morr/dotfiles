@@ -1,0 +1,33 @@
+---
+name: pi-setup
+description: How pi is set up on this machine — two executables over one agent directory, configuration that lives in dotfiles, extensions compiled into the binary, package patches, the terminal and shell around it — and the duty to keep this map current.
+---
+
+# pi setup
+
+Two executables share one agent directory, `~/.pi/agent`: **pi-bolt** (`~/.local/bin/pi-bolt`, a binary with the extensions compiled in) and the managed **pi** (`~/.pi/agent/bin/pi`, the release under `~/.pi/agent/install/releases/<version>/` that `pi update` swaps). `.zshrc` defines `pi` as pi-bolt and `pi-original` as the managed one. Whatever either installs lands in the same place, so a change made for one applies to the other.
+
+## Where configuration lives
+
+What is edited by hand lives in `~/dotfiles` and reaches `~` through `do_symlink`, whose list is the source of truth: pi's own files under `dotfiles/.pi/agent/`, the terminal's `.wezterm.lua`, the shell's `.zshrc` and `.zshenv`, and `~/.agents`. A path in `~` and its target in dotfiles are the same file; a new one needs a line in `do_symlink` and a run of it. Two places are generated where they stand: `~/.pi/agent/npm/` (`package-lock.json`, `node_modules/`) and `~/.pi/agent/bin/`.
+
+## Packages and extensions
+
+- `pi install npm:<name>` (either executable) installs a package: it is recorded in `packages` of `settings.json` and in `~/.pi/agent/npm/package.json`.
+- `pi-bolt compile` bakes the extensions and the packages into the binary. `pi-bolt update` replaces the binary and compiles nothing. An extension or a package changed after the last compile is loaded from its files, with a warning at startup, until the next compile.
+- A package's own code is changed through a patch in `dotfiles/.pi/patches/` (README there): the `postinstall` of `~/.pi/agent/npm/package.json` runs `apply.sh` after every install or update and fails that install when a patch no longer fits. Patches to skills taken from elsewhere are another thing — `.agents/local-patches/`.
+- An edit inside `~/.pi/agent/install/releases/<version>/` dies at the next `pi update`: a change to pi's own behaviour goes into an extension or a package patch.
+
+## Terminal and shell
+
+- WezTerm's config hands pi two keys: `cmd+c` reaches pi as `alt+c`, because pi owns the mouse selection, and `cmd+v` as `ctrl+v`, because pi reads the clipboard itself, images included. Its comments say which process counts as pi. A pi dialog that ignores `ctrl+v` gets no paste at all, and the fix belongs to that dialog's package, not to wezterm.
+- WezTerm is built from source (`dotfiles/bin/wezterm-from-source`, the reason in its header); `brew upgrade --cask wezterm` overwrites that build.
+- The completion `_pi-bolt` lives under `dotfiles/.oh-my-zsh/custom/completions/`.
+
+## Keyboard layout helper
+
+`keyboard-layout.ts` reads the layout from `~/.pi/agent/bin/keyboard-layout`, built from `dotfiles/.pi/agent/keyboard-layout/` with `cargo build --release`; the binary is copied there by hand.
+
+## This document
+
+`hooks.json` runs `bin/skill-gate.sh` before a change that touches what is described here, and lets it through once this document was read in the session; `bin/pi-setup-touch.py` lists what counts. A change to what this document describes updates it in the same turn, and the recap names the verdict for each part it touched: «updated», or «not affected».

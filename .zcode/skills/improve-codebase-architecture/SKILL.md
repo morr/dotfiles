@@ -59,7 +59,7 @@ Do NOT propose interfaces yet. After the artifact is published, ask which candid
 
 ### 3. Grilling loop
 
-Once the user picks a candidate, read [references/grilling/SKILL.md](references/grilling/SKILL.md) and read `~/.agents/references/domain-modeling/SKILL.md`. Walk the decision tree with them: constraints, dependencies, the shape of the deepened module, what sits behind the seam, what tests survive.
+Once the user picks a candidate, read [references/grilling/SKILL.md](references/grilling/SKILL.md) and read `~/.agents/references/domain-glossary/SKILL.md`. Walk the decision tree with them: constraints, dependencies, the shape of the deepened module, what sits behind the seam, what tests survive.
 
 **Every question of that loop goes through `AskUserQuestion`.** `references/grilling/SKILL.md` prints a round as `❓ **Q1** - **<title>>**:` with a recommended-answer line; that text format is overridden here and must not be used. Everything `grilling` is actually about stands unchanged — the frontier, the whole round at once, waiting for the answers, recomputing the frontier. Only the delivery changes:
 

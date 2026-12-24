@@ -4,7 +4,8 @@
 из внешнего источника** и версионируемые в этом репозитории: при обновлении до нового апстрима
 правки накладываются заново.
 
-Один файл = один пропатченный скилл, имя файла = имя скилла.
+Один файл = один пропатченный скилл, имя файла = имя скилла. Живёт ли скилл здесь под другим
+именем, чем у первоисточника, — файл называется по местному, исходное имя — в его шапке.
 
 Формат каждого файла: что делает апстрим, что и почему меняем, точные правки, как проверить.
 Файлы живут **вне** директории скилла — иначе переустановка снесла бы и сам патч.
@@ -51,6 +52,6 @@ diff -u <апстрим>/<имя>/SKILL.md <каталог из шапки фа�
 
 - `code-review` — сам скилл в `.agents/skills/`, в `~/.agents/skills/` симлинк.
 - `improve-codebase-architecture` — скилл только для ZCode в `.zcode/skills/`.
-- `domain-modeling` — справочник в `.agents/references/`: ни pi, ни ZCode не показывают его в списке, его читают по пути `~/.agents/references/domain-modeling/SKILL.md` — `pr-description-compose` за форматом записи глоссария и `improve-codebase-architecture` в цикле grilling.
+- `domain-glossary` — справочник в `.agents/references/`: ни pi, ни ZCode не показывают его в списке, его читают по пути `~/.agents/references/domain-glossary/SKILL.md` — `pr-description-compose` за форматом записи глоссария и `improve-codebase-architecture` в цикле grilling.
 - `codebase-design` и `grilling` — не скиллы, а справочники внутри `improve-codebase-architecture/references/`: их читает только он.
-- `writing-for-agents` — в `.agents/references/`, вне каталогов скиллов: ни pi, ни ZCode не показывают его в списке, вместо этого шлюз требует прочитать его перед правкой любого скилла, `AGENTS.md` или файла агента. Скрипты шлюза — `bin/skill-gate.sh` и `bin/skill-gate-record.sh`, подключены в `.pi/agent/hooks.json` (пакет `@cheetahbyte/pi-hooks`) и в `hooks.events` файла `~/.zcode/cli/config.json`.
+- `agent-doc-writing` — в `.agents/references/`, вне каталогов скиллов: ни pi, ни ZCode не показывают его в списке, вместо этого шлюз требует прочитать его перед правкой любого скилла, `AGENTS.md` или файла агента; он же подгружает `pi-setup` перед изменением настройки pi (`bin/pi-setup-touch.py` говорит, что таким считается). Скрипты шлюза — `bin/skill-gate.sh` и `bin/skill-gate-record.sh`, подключены в `.pi/agent/hooks.json` (пакет `@cheetahbyte/pi-hooks`) и в `hooks.events` файла `~/.zcode/cli/config.json`.

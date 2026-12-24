@@ -1,6 +1,8 @@
-# Патч: domain-modeling
+# Патч: domain-glossary
 
-Наложить на: `~/.agents/references/domain-modeling/` — файлы **`SKILL.md`** и **`GLOSSARY-FORMAT.md`**.
+Апстрим называет скилл `domain-modeling`; здесь он живёт под своим именем.
+
+Наложить на: `~/.agents/references/domain-glossary/` — файлы **`SKILL.md`** и **`GLOSSARY-FORMAT.md`**.
 Файл `ADR-FORMAT.md` и его каталог `docs/adr/` в структуре проекта удаляются целиком.
 
 ## Что делает апстрим
@@ -20,6 +22,7 @@ ADR в проектах не ведутся (`docs/adr/` в minisklad — git-ig
 
 - `ADR-FORMAT.md` удалить.
 - `SKILL.md`:
+  - `name:` → `domain-glossary`; из `description` убрать «Use when …» — загрузку скилла здесь обеспечивает шлюз (`bin/skill-gate.sh`), а не описание;
   - из `description` убрать «, or recording or editing an ADR»;
   - во вводном абзаце «writing the glossary and decisions down» → «writing the glossary down»;
   - из обоих деревьев каталогов убрать ветки `docs/adr/` и файлы примеров ADR;
@@ -39,10 +42,10 @@ ADR в проектах не ведутся (`docs/adr/` в minisklad — git-ig
 ## Проверка
 
 ```bash
-grep -c -i -E 'ADR-FORMAT|Offer ADRs|docs/adr' ~/.agents/references/domain-modeling/SKILL.md              # 0
-[ -f ~/.agents/references/domain-modeling/ADR-FORMAT.md ] && echo "still there" || echo "removed"         # removed
-grep -n 'bounded context' ~/.agents/references/domain-modeling/SKILL.md                                   # есть строка
-grep -n 'Bold other glossary terms' ~/.agents/references/domain-modeling/GLOSSARY-FORMAT.md              # есть строка
-grep -n -E 'GLOSSARY-FORMAT' ~/.agents/references/domain-modeling/SKILL.md                               # ссылка жива
-grep -n 'domain-modeling' ~/develop/work/minisklad/.agents/skills/pr-description-compose/SKILL.md    # ссылка жива
+grep -c -i -E 'ADR-FORMAT|Offer ADRs|docs/adr' ~/.agents/references/domain-glossary/SKILL.md              # 0
+[ -f ~/.agents/references/domain-glossary/ADR-FORMAT.md ] && echo "still there" || echo "removed"         # removed
+grep -n 'bounded context' ~/.agents/references/domain-glossary/SKILL.md                                   # есть строка
+grep -n 'Bold other glossary terms' ~/.agents/references/domain-glossary/GLOSSARY-FORMAT.md              # есть строка
+grep -n -E 'GLOSSARY-FORMAT' ~/.agents/references/domain-glossary/SKILL.md                               # ссылка жива
+grep -n 'domain-glossary' ~/develop/work/minisklad/.agents/skills/pr-description-compose/SKILL.md    # ссылка жива
 ```

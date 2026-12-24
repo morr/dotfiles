@@ -65,7 +65,7 @@ The same arithmetic applies to skills: a skill whose SKILL.md exceeds ~30K chara
 split into stages — SKILL.md keeps the map and the constants, the stages live in
 `references/` and are loaded when the session reaches them. A pass over the skills of a
 project — «доработай скилы по гайдлайнам» — starts with
-`~/.agents/references/writing-for-agents/SKILL-REVIEW.md`, the procedure and its report; the
+`~/.agents/references/agent-doc-writing/SKILL-REVIEW.md`, the procedure and its report; the
 criterion every cut answers to is `SKILL-CONTENT.md` beside it.
 
 ## Rubocop — не ценой читаемости

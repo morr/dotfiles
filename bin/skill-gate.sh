@@ -1,62 +1,109 @@
 #!/bin/bash
-# PreToolUse/Edit|Write|replace_all: deny an edit to an agent document — a skill,
-# an AGENTS.md, a CONTEXT.md, an agent file — in a session that has not read the
-# references that govern it.
+# PreToolUse/Edit|Write|replace_all|bash|codemode: deny a change that needs an agent
+# document the session has not read. Two kinds:
 #
-# The global twin of a project's require-skill.sh: that one gates the project's
-# file types, this one gates the documents every project has. The references
-# live outside the skill directories on purpose — no description competes for
-# the model's attention, the gate is the only way in.
+# - An agent document — a skill, an AGENTS.md, a CONTEXT.md, an agent file — is edited
+#   only after the references that govern it are read. The global twin of a project's
+#   require-skill.sh: that one gates the project's file types, this one gates the
+#   documents every project has. The references live outside the skill directories on
+#   purpose — no description competes for the model's attention, the gate is the only
+#   way in. A skill is its whole directory: a rule in references/ or an agent prompt
+#   under agents/ is read by the model the same way SKILL.md is. Code in a skill (scripts,
+#   schemas) is not gated — it is written by the rules of its language.
 #
-# A skill is its whole directory: a rule in references/ or an agent prompt under
-# agents/ is read by the model the same way SKILL.md is. Code in a skill (scripts,
-# schemas) is not gated — it is written by the rules of its language.
+# - The pi setup — a change aimed at where pi's configuration lives, through a symlink
+#   from ~ as much as by its path in dotfiles, or an install command — is made only
+#   after pi-setup is read. bin/pi-setup-touch.py says which paths and commands count.
+#
+# skill-gate-record.sh writes the state, one document name per line. A document read
+# under its former name (the references were renamed) counts as read.
 #
 # Fails open on anything unexpected — no session id, no path, unreadable state.
 
 input=$(cat)
 session=$(printf '%s' "$input" | jq -r '.session_id // ""')
+tool=$(printf '%s' "$input" | jq -r '.tool_name // ""')
 path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_input.path // ""')
+command=$(printf '%s' "$input" | jq -r '.tool_input.command // .tool_input.code // ""')
 
 [ -z "$session" ] && exit 0
-[ -z "$path" ] && exit 0
+[ -z "$path$command" ] && exit 0
 
+here=$(cd "$(dirname "$0")" && pwd)
 refs="$HOME/.agents/references"
-[ -d "$refs/writing-for-agents" ] || exit 0
+state="/tmp/agent-skill-gate/$session"
+[ -d "$refs/agent-doc-writing" ] || exit 0
 
+required=""
+add() { case " $required " in *" $1 "*) ;; *) required="$required $1" ;; esac; }
+beside=""
 own=""
+
 case "$path" in
-  "$refs/writing-for-agents"/*) exit 0 ;;
-  */CONTEXT.md) required="writing-for-agents agent-docs"; beside="SKILL-CONTENT.md beside it, for what a glossary line may say" ;;
+  "$refs"/agent-doc-writing/*|"$refs"/writing-for-agents/*|\
+  "$HOME"/dotfiles/.agents/references/agent-doc-writing/*) exit 0 ;;
+  */CONTEXT.md) add agent-doc-writing; add agent-doc-sync; beside="SKILL-CONTENT.md beside it, for what a glossary line may say" ;;
   */AGENTS.md|*/CLAUDE.md|\
-  */.pi/agents/*.md|*/.zcode/agents/*.md|*/.claude/agents/*.md) required="writing-for-agents" ;;
+  */.pi/agents/*.md|*/.zcode/agents/*.md|*/.claude/agents/*.md) add agent-doc-writing ;;
   */skills/*/SKILL.md|*/skills/*/skill.md|\
   */.agents/references/*.md|*/.agents/references/*/*.md|\
   */.agents/references/*.yaml|*/.agents/references/*.yml|\
-  */.agents/references/*.txt) required="writing-for-agents"; beside="SKILL-MECHANICS.md and SKILL-CONTENT.md beside it, for a skill" ;;
+  */.agents/references/*.txt)
+    add agent-doc-writing; beside="SKILL-MECHANICS.md and SKILL-CONTENT.md beside it, for a skill" ;;
   */skills/*/*.md|*/skills/*/*.txt|*/skills/*/*.yaml|*/skills/*/*.yml)
-    required="writing-for-agents"; beside="SKILL-MECHANICS.md and SKILL-CONTENT.md beside it, for a skill"
+    add agent-doc-writing; beside="SKILL-MECHANICS.md and SKILL-CONTENT.md beside it, for a skill"
     own=$(printf '%s' "$path" | sed -E 's#^(.*/skills/[^/]+)/.*#\1/SKILL.md#') ;;
-  *) exit 0 ;;
 esac
 
+# codemode wraps the tools in JS: its code carries both shell strings and edit calls
+mode=path
+text="$path"
+case "$tool" in
+  *[Cc]odemode*) mode=code; text="$command" ;;
+  *) [ -n "$command" ] && { mode=command; text="$command"; } ;;
+esac
+
+areas=""
+case "$command$path" in
+  *.pi*|*pi\ *|*pi-bolt*|*dotfiles*|*bin/pi*|*wezterm*|*do_symlink*|*.zsh*|*oh-my-zsh*|*cargo*|*Brewfile*)
+    areas=$(printf '%s' "$text" | python3 "$here/pi-setup-touch.py" "$mode" 2>/dev/null) ;;
+esac
+[ -n "$areas" ] && add pi-setup
+
+read_before() {
+  local former
+  case "$1" in
+    agent-doc-writing) former="writing-for-agents" ;;
+    agent-doc-sync) former="agent-docs" ;;
+    *) former="" ;;
+  esac
+  grep -qxF "$1" "$state" 2>/dev/null && return 0
+  [ -n "$former" ] && grep -qxF "$former" "$state" 2>/dev/null
+}
+
 missing=""
-for ref in $required; do
-  [ -f "$refs/$ref/SKILL.md" ] || continue
-  grep -qxF "$ref" "/tmp/agent-skill-gate/$session" 2>/dev/null && continue
-  missing="${missing:+$missing }$ref"
+for doc in $required; do
+  [ -f "$refs/$doc/SKILL.md" ] || continue
+  read_before "$doc" && continue
+  missing="${missing:+$missing }$doc"
 done
 [ -z "$missing" ] && exit 0
 
 paths=""
-for ref in $missing; do paths="${paths:+$paths and }$refs/$ref/SKILL.md"; done
-
+for doc in $missing; do paths="${paths:+$paths and }$refs/$doc/SKILL.md"; done
 case " $missing " in
-  *" writing-for-agents "*) [ -n "$beside" ] && paths="$paths (and $beside)" ;;
+  *" agent-doc-writing "*) [ -n "$beside" ] && paths="$paths (and $beside)" ;;
 esac
 [ -n "$own" ] && own=" — and $own, the skill this file belongs to"
 
-jq -n --arg reason "Load the skill first — it carries the rules for writing agent documents, and it is not loaded in this session. Read $paths$own, then edit again." '{
+reason="Load the document first — it carries rules this session needs, and it is not loaded. Read $paths$own, then try again."
+case " $missing " in
+  *" pi-setup "*)
+    reason="$reason The change touches the pi setup: $(printf '%s' "$areas" | tr '\n' ',' | sed 's/,$//'). Once it is made, update pi-setup where it describes what you changed."
+    ;;
+esac
+
+jq -n --arg reason "$reason" '{
   hookSpecificOutput: {
     hookEventName: "PreToolUse",
     permissionDecision: "deny",

@@ -1,6 +1,6 @@
 ---
-name: domain-modeling
-description: Build and sharpen a project's domain model. Use when discussing codebase terminology or writing or editing a GLOSSARY.md.
+name: domain-glossary
+description: Building and sharpening a project's domain model, and writing its glossary down.
 ---
 
 # Domain Modeling

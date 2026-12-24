@@ -224,7 +224,7 @@ grep -rn -w -E 'ADR|ADRs' ~/.zcode/skills/improve-codebase-architecture/
   со своими `agents/`, `DEEPENING.md`, `DESIGN-IT-TWICE.md`; фронматтер в них остался — он инертен;
 - `SKILL.md`: шаг 1 — «Read `references/codebase-design/SKILL.md` for the architecture
   vocabulary»; шаг 3 — «read `references/grilling/SKILL.md` and read
-  `~/.agents/references/domain-modeling/SKILL.md`» (справочник вне каталогов скиллов:
+  `~/.agents/references/domain-glossary/SKILL.md`» (справочник вне каталогов скиллов:
   его читают по пути, а не через Skill tool);
   ссылка в правиле о словаре терминов; пункт про design-it-twice называет оба файла;
 - `HTML-REPORT.md`: «the `codebase-design` skill» → «the `codebase-design` reference».

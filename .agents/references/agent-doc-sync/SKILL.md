@@ -1,6 +1,6 @@
 ---
-name: agent-docs
-description: The tiers of agent-facing docs behind a change to the domain model — the glossary and the owning domain skill in the same turn, the reconciliation at the end of the branch — and the verdict the recap owes. Read when a change adds, renames or removes a domain term or entity, moves a mechanism a domain skill describes, or edits the glossary or a domain skill.
+name: agent-doc-sync
+description: The tiers of agent-facing docs behind a change to the domain model — the glossary and the owning domain skill in the same turn, the reconciliation at the end of the branch — and the verdict the recap owes.
 ---
 
 # Agent-facing docs
@@ -23,4 +23,4 @@ Where the project writes a PR description, the step that composes it prints, bef
 
 ## What a line may say
 
-Both tiers are agent documents: every line passes the criterion of `~/.agents/references/writing-for-agents/SKILL-CONTENT.md` — what the code cannot say; a cache of a one-file lookup goes; an identifier kept only because the code shows it is one. The glossary's entry format is `~/.agents/references/domain-modeling/SKILL.md`.
+Both tiers are agent documents: every line passes the criterion of `~/.agents/references/agent-doc-writing/SKILL-CONTENT.md` — what the code cannot say; a cache of a one-file lookup goes; an identifier kept only because the code shows it is one. The glossary's entry format is `~/.agents/references/domain-glossary/SKILL.md`.

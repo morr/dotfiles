@@ -1,7 +1,9 @@
 #!/bin/bash
-# PostToolUse/Skill|Read: remember that the session has read writing-for-agents or
-# agent-docs.
+# PostToolUse/Skill|Read: remember that the session has read an agent document:
+# agent-doc-writing, agent-doc-sync or pi-setup.
 # The state file is the one minisklad's record-skill.sh writes, one skill per line.
+# A document is recorded under its current name, whichever way it was reached — the
+# names the references had before the rename are symlinks to them now.
 
 input=$(cat)
 session=$(printf '%s' "$input" | jq -r '.session_id // ""')
@@ -9,8 +11,9 @@ skill=$(printf '%s' "$input" | jq -r '.tool_input.skill // ""')
 if [ -z "$skill" ]; then
   path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_input.path // ""')
   case "$path" in
-    */writing-for-agents/SKILL.md) skill=writing-for-agents ;;
-    */agent-docs/SKILL.md) skill=agent-docs ;;
+    */agent-doc-writing/SKILL.md|*/writing-for-agents/SKILL.md) skill=agent-doc-writing ;;
+    */agent-doc-sync/SKILL.md|*/agent-docs/SKILL.md) skill=agent-doc-sync ;;
+    */pi-setup/SKILL.md) skill=pi-setup ;;
     *) exit 0 ;;
   esac
 fi
