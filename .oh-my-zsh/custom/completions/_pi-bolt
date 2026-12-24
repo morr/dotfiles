@@ -1,6 +1,6 @@
-#compdef pi-bolt
+#compdef pi-bolt pib
 
-# Tab completion for Pi-Bolt (~/.local/bin/pi-bolt). The CLI ships no completion
+# Tab completion for Pi-Bolt (~/.local/bin/pi-bolt, `pib` in the shell). The CLI ships no completion
 # of its own, so the subcommands and their options are mirrored here by hand from
 # `pi-bolt <command> --help`; the top-level options that make sense before a
 # subcommand are listed too, everything else is left out on purpose — a session
