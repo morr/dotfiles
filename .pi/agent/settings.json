@@ -34,7 +34,8 @@
       "cost",
       "context_pct",
       "context_total",
-      "token_total"
+      "token_total",
+      "extension_statuses"
     ],
     "layout": {
       "left": [
