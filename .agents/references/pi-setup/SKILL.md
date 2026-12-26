@@ -18,6 +18,7 @@ What is edited by hand lives in `~/dotfiles` and reaches `~` through `do_symlink
 ## Packages and extensions
 
 - `pi install npm:<name>` (either executable) installs a package: it is recorded in `packages` of `settings.json` and in `~/.pi/agent/npm/package.json`.
+- A project carries only its `.pi/hooks.json`: the hooks engine is the global `@cheetahbyte/pi-hooks`, whose one instance reads that file of any trusted project. `pi install --local` inside a project adds a duplicate — a `packages` entry in `.pi/settings.json` and a generated `.pi/npm/` (never committed); qwe dropped its copy on 2026-12-26, minisklad still carries one. Print mode (`-p`) runs no hooks, so a gate is tested in a window, never with `-p`.
 - `pi-bolt compile` bakes the extensions and the packages into the binary. `pi-bolt update` replaces the binary and compiles nothing. An extension or a package changed after the last compile is loaded from its files, with a warning at startup, until the next compile.
 - A package's own code is changed through a patch in `dotfiles/.pi/patches/` (README there): the `postinstall` of `~/.pi/agent/npm/package.json` runs `apply.sh` after every install or update and fails that install when a patch no longer fits. Patches to skills taken from elsewhere are another thing — `.agents/local-patches/`.
 - An edit inside `~/.pi/agent/install/releases/<version>/` dies at the next `pi update`: a change to pi's own behaviour goes into an extension or a package patch.
