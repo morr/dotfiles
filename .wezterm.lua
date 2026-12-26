@@ -411,8 +411,8 @@ local OVERMIND_TITLE_COLOR = "#c4a7e7"
 
 -- pi prefixes the pane title with a braille spinner while it is working, fed by the
 -- ~/.pi/agent/extensions/titlebar-spinner extension: any braille codepoint in the title
--- is the "busy" signal, so the frame list is not duplicated here.
-local BUSY_TITLE_COLOR = GUARD_STATUS_COLORS.running
+-- is the "busy" signal, so the frame list is not duplicated here. A busy tab takes
+-- the colour of its thinking level, like an idle one.
 -- the mauve of the theme's accent (the `Agents` label of the subagent tree), for a tab
 -- whose session has a running subagent; the `pi_subagents` user var ("1" or "0" — wezterm
 -- never deletes a var, and an empty string is truthy in Lua) tells it from the main
@@ -451,12 +451,8 @@ local function title_color(tab)
     return QUESTION_TITLE_COLOR
   end
 
-  if agent_busy(title) then
-    if tab.active_pane.user_vars.pi_subagents == "1" then
-      return SUBAGENTS_TITLE_COLOR
-    end
-
-    return BUSY_TITLE_COLOR
+  if agent_busy(title) and tab.active_pane.user_vars.pi_subagents == "1" then
+    return SUBAGENTS_TITLE_COLOR
   end
 
   if title:find("overmind", 1, true) then
