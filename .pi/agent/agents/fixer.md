@@ -6,6 +6,7 @@ model: zai/glm-5.3-flash
 thinking: low
 exclude_extensions: builtin:mcp
 isolation: off
+persist_session: true
 color: blue
 ---
 
