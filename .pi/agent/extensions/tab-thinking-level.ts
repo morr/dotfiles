@@ -12,9 +12,15 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 const USER_VAR = "pi_thinking";
 
 // The TUI owns stdout; the tty is written to directly so the escape reaches the terminal.
+// `pi -p` has no tty to reach.
 function report(level: string) {
 	const value = Buffer.from(level).toString("base64");
-	const fd = openSync("/dev/tty", "w");
+	let fd: number;
+	try {
+		fd = openSync("/dev/tty", "w");
+	} catch {
+		return;
+	}
 	try {
 		writeSync(fd, `\x1b]1337;SetUserVar=${USER_VAR}=${value}\x07`);
 	} finally {
