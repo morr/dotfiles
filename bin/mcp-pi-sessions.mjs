@@ -119,6 +119,9 @@ function describe(s) {
       if (text.trim() && !isCtx(text)) s.firstInput = text;
     }
   }
+  // A pi-subagents run is named `<type>#<agent id>`; with `sessionLayout: flat` its file lies
+  // beside the parent's, so the folder depth no longer tells it from a main session.
+  if (/#[0-9a-f]{8}$/.test(s.name ?? '')) s.child = true;
   return s;
 }
 
@@ -157,7 +160,7 @@ function candidatesOf(args, sessions) {
   const until = parseTime(args?.until);
   const dir = directory ? String(directory).replace(/^~(?=$|\/)/, HOME) : null;
   return sessions
-    .filter((s) => include_subagents || !s.child)
+    .filter((s) => include_subagents || !describe(s).child)
     .filter((s) => !dir || s.cwd.includes(dir))
     .filter((s) => since == null || s.modified >= since)
     .filter((s) => until == null || s.modified <= until);
@@ -270,7 +273,11 @@ function partsOf(entry) {
 function childrenOf(s, sessions, branch) {
   const windows = [];
   const open = new Map();
+  const records = new Map();
   for (const e of branch) {
+    if (e.type === 'custom' && e.customType === 'subagents:record') {
+      records.set(e.data?.sessionFile, { type: e.data?.type, description: e.data?.description, status: e.data?.status });
+    }
     if (e.type !== 'message') continue;
     const m = e.message ?? {};
     if (m.role === 'assistant') {
@@ -285,7 +292,7 @@ function childrenOf(s, sessions, branch) {
   windows.push(...open.values());
   return sessions
     .filter((k) => k.parent === s.file)
-    .map((k) => ({ ...k, agent: windows.find((w) => k.started >= w.start - 2000 && k.started <= w.end + 2000) }));
+    .map((k) => ({ ...k, agent: records.get(k.file) ?? windows.find((w) => k.started >= w.start - 2000 && k.started <= w.end + 2000) }));
 }
 
 // ---------- tools ----------
