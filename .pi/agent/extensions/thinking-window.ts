@@ -17,7 +17,12 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 
 const ENTRY = "thinking-window";
 const HIGH = "high";
-const MAX_TURNS = 60;
+/**
+ * The cap is the net under a forgotten window: a judgement is 2–6 turns (qwe's links №259 and
+ * №260), and the tool reopens a closed one for a turn, while an open window makes every following
+ * turn carry its reasoning.
+ */
+const MAX_TURNS = 10;
 const MUTATIONS = new Set(["edit", "write", "replace_all", "Agent"]);
 const NESTED_MUTATION = /\btools\.(edit|write|replace_all)\b/;
 /** Already at or above the window's level: opening one would lower them. */
