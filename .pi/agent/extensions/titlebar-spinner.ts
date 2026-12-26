@@ -8,9 +8,13 @@
  *
  * A subagent loads the user's extensions into its own session, in this process, so this
  * factory runs once more for it: that instance would write the subagent's name into the
- * tab. The main session starts before any subagent can, so the first instance to see a
- * `session_start` in the process owns the terminal title. Only a TUI session ever claims it:
- * in `pi -p` there is no tty to reach, and a title written to stdout lands in the answer.
+ * tab. Only a TUI session ever claims it: in `pi -p` there is no tty to reach, and a
+ * title written to stdout lands in the answer.
+ *
+ * The module is evaluated once per process while the factory runs again for every session
+ * replaced in it (a new session, a resume, a worktree fork), so the owner releases the claim
+ * on `session_shutdown` and the replacement takes it; a subagent's instance never does,
+ * for the main session holds the claim while it runs.
  */
 
 import { closeSync, openSync, writeSync } from "node:fs";
@@ -119,6 +123,7 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("session_shutdown", async () => {
+		const wasOwner = ownsTerminal;
 		runningSubagents.clear();
 		agentRunning = false;
 		questionPending = false;
@@ -126,6 +131,7 @@ export default function (pi: ExtensionAPI) {
 		render();
 		// The ctx is stale from here on, and the frame and restore timers would still call it.
 		ownsTerminal = false;
+		if (wasOwner) terminalOwnerClaimed = false;
 		if (timer !== null) {
 			clearInterval(timer);
 			timer = null;
