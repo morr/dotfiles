@@ -116,7 +116,7 @@ opts.standards.forEach((area, index) => {
     role,
     return: auto ? returnAuto : returnManual,
   });
-  write(agents, prefix, "standards", auto ? "fixer" : "general-purpose", auto ? "low" : "high", `Standards · ${area}`, text);
+  write(agents, prefix, "standards", auto ? "fixer" : "review-finder", auto ? "low" : "high", `Standards · ${area}`, text);
 });
 
 if (opts.spec) {
@@ -129,7 +129,7 @@ if (opts.spec) {
       ? "Findings come back as discrete numbered items in the per-finding shape of `{{wave}}`; an escalated finding (escalation line `нужна`) carries its full card — the `{{wave}}` template, all four sections — in the same report: the walker does not request it a second time."
       : returnManual,
   });
-  write(agents, "sp-", "spec", "general-purpose", "high", "Spec", text);
+  write(agents, "sp-", "spec", "review-finder", "high", "Spec", text);
 }
 
 const line = (a) => `${a.prefix}prompt.md | ${a.type} | ${a.thinking} | ${a.label} | ${a.file}`;
@@ -143,7 +143,7 @@ if (auto) {
       prefix: "sm-",
       return: "Applied and left items come back in the shape `{{prepass}}` names; your lens's closing lines — `вне изменённых строк` first, then `мелочь` — are the walker's to print uncounted.",
     });
-    write(prepass, "sm-", "simplify", "general-purpose", "high", "prepass · Simplify", text);
+    write(prepass, "sm-", "simplify", "prepass-applier", "high", "prepass · Simplify", text);
   }
   if (opts.guidelines) {
     const text = render(template("prepass-guidelines"), {
@@ -151,7 +151,7 @@ if (auto) {
       prefix: "g-",
       return: "Applied and left items come back in the shape `{{prepass}}` names; your lens's closing lines — the `MASS` rows first, then the settled hits per row — are the walker's to print uncounted.",
     });
-    write(prepass, "g-", "guidelines", "general-purpose", "high", "prepass · Guidelines", text);
+    write(prepass, "g-", "guidelines", "prepass-applier", "high", "prepass · Guidelines", text);
   }
 } else {
   if (opts.guidelines) {
@@ -161,7 +161,7 @@ if (auto) {
       protocols_block: protocolsBlock,
       return: returnManual,
     });
-    write(agents, "g-", "guidelines", "general-purpose", "high", "Guidelines", text);
+    write(agents, "g-", "guidelines", "review-finder", "high", "Guidelines", text);
   }
   if (opts.simplify) {
     const text = render(template("simplify"), {
@@ -170,7 +170,7 @@ if (auto) {
       protocols_block: protocolsBlock,
       return: "Findings come back in the shape `{{simplify}}` names for this mode; its closing lines — `вне изменённых строк` first, then `мелочь` — are the walker's to print uncounted.",
     });
-    write(agents, "sm-", "simplify", "general-purpose", "high", "Simplify", text);
+    write(agents, "sm-", "simplify", "review-finder", "high", "Simplify", text);
   }
 }
 
