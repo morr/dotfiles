@@ -93,6 +93,7 @@ symlink("#{current_dir}/.zcode/agents", "#{Dir.home}/.zcode/agents")
 symlink("#{current_dir}/.agents/skills/code-review", "#{Dir.home}/.agents/skills/code-review")
 symlink("#{current_dir}/.agents/skills/pi-sessions", "#{Dir.home}/.agents/skills/pi-sessions")
 symlink("#{current_dir}/.agents/skills/issue-walk", "#{Dir.home}/.agents/skills/issue-walk")
+symlink("#{current_dir}/.agents/skills/pi-extension-debug", "#{Dir.home}/.agents/skills/pi-extension-debug")
 # References are read by path, outside the skill catalogs; the whole directory is linked
 symlink("#{current_dir}/.agents/references", "#{Dir.home}/.agents/references")
 
