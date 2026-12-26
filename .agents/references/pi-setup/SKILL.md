@@ -39,4 +39,4 @@ What is edited by hand lives in `~/dotfiles` and reaches `~` through `do_symlink
 
 ## This document
 
-`hooks.json` runs `bin/skill-gate.sh` before a change that touches what is described here, and lets it through once this document was read in the session; `bin/pi-setup-touch.py` lists what counts. A change to what this document describes updates it in the same turn, and the recap names the verdict for each part it touched: «updated», or «not affected».
+`hooks.json` runs `bin/skill-gate.sh` before a change that touches what is described here, and lets it through once this document was read in the session; `bin/pi-setup-touch.py` lists what counts. A change to an extension file — the user's or a project's own — asks for the `pi-extension-debug` skill as well: an extension has no specs, and the skill carries the harness that checks a change in the real TUI. A change to what this document describes updates it in the same turn, and the recap names the verdict for each part it touched: «updated», or «not affected».

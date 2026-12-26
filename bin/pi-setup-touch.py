@@ -46,6 +46,10 @@ def is_state(r):
     return r.startswith(STATE) or r.endswith(".state") or r.endswith("crashes.json") or r.endswith("trust.json")
 
 
+# A project's own extensions sit anywhere under HOME, so the path names them, not a prefix.
+EXTENSION = re.compile(r"(?:^|/)\.pi/(?:[^/]+/)?extensions/")
+
+
 def area_of(path):
     """The area a path belongs to, or None when it is outside the pi setup."""
     real = os.path.realpath(os.path.expanduser(path))
@@ -54,6 +58,8 @@ def area_of(path):
     r = rel(real)
     if is_state(r):
         return None
+    if EXTENSION.search(r):
+        return "extensions"
     for area, prefixes in AREAS:
         for prefix in prefixes:
             if r == prefix or r.startswith(prefix):

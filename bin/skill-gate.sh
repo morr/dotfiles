@@ -15,6 +15,13 @@
 #   from ~ as much as by its path in dotfiles, or an install command — is made only
 #   after pi-setup is read. bin/pi-setup-touch.py says which paths and commands count.
 #
+# - A pi extension — a file under an extensions/ directory of a .pi tree, the user's or a
+#   project's own — is changed only after pi-extension-debug is read: an extension has no
+#   specs, and the skill carries what the TUI hides from its code and the harness that
+#   checks a change in the real TUI. pi-setup-touch.py names the area "extensions". Unlike
+#   the references, that skill keeps a description — the model reaches it on its own when it
+#   recognizes the case; the gate makes it certain for an edit.
+#
 # skill-gate-record.sh writes the state, one document name per line. A document read
 # under its former name (the references were renamed) counts as read.
 #
@@ -69,6 +76,7 @@ case "$command$path" in
     areas=$(printf '%s' "$text" | python3 "$here/pi-setup-touch.py" "$mode" 2>/dev/null) ;;
 esac
 [ -n "$areas" ] && add pi-setup
+case "$areas" in *extensions*) add pi-extension-debug ;; esac
 
 read_before() {
   local former
@@ -81,16 +89,22 @@ read_before() {
   [ -n "$former" ] && grep -qxF "$former" "$state" 2>/dev/null
 }
 
+doc_of() {
+  [ -f "$refs/$1/SKILL.md" ] && { printf '%s' "$refs/$1/SKILL.md"; return 0; }
+  [ -f "$HOME/.agents/skills/$1/SKILL.md" ] && { printf '%s' "$HOME/.agents/skills/$1/SKILL.md"; return 0; }
+  return 1
+}
+
 missing=""
 for doc in $required; do
-  [ -f "$refs/$doc/SKILL.md" ] || continue
+  doc_of "$doc" > /dev/null || continue
   read_before "$doc" && continue
   missing="${missing:+$missing }$doc"
 done
 [ -z "$missing" ] && exit 0
 
 paths=""
-for doc in $missing; do paths="${paths:+$paths and }$refs/$doc/SKILL.md"; done
+for doc in $missing; do paths="${paths:+$paths and }$(doc_of "$doc")"; done
 case " $missing " in
   *" agent-doc-writing "*) [ -n "$beside" ] && paths="$paths (and $beside)" ;;
 esac
@@ -100,6 +114,9 @@ reason="Load the document first — it carries rules this session needs, and it 
 case " $missing " in
   *" pi-setup "*)
     reason="$reason The change touches the pi setup: $(printf '%s' "$areas" | tr '\n' ',' | sed 's/,$//'). Once it is made, update pi-setup where it describes what you changed."
+    ;;
+  *" pi-extension-debug "*)
+    reason="$reason An extension has no specs: its change is checked by a run in the real TUI, and the skill carries the harness for it."
     ;;
 esac
 
