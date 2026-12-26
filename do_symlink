@@ -87,6 +87,7 @@ symlink("#{current_dir}/.agents/local-patches", "#{Dir.home}/.agents/local-patch
 symlink("#{current_dir}/.zcode/skills", "#{Dir.home}/.zcode/skills")
 # ~/.agents/skills is a real directory, so a versioned skill is linked into it one by one
 symlink("#{current_dir}/.agents/skills/code-review", "#{Dir.home}/.agents/skills/code-review")
+symlink("#{current_dir}/.agents/skills/pi-sessions", "#{Dir.home}/.agents/skills/pi-sessions")
 # References are read by path, outside the skill catalogs; the whole directory is linked
 symlink("#{current_dir}/.agents/references", "#{Dir.home}/.agents/references")
 

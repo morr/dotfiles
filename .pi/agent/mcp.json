@@ -20,6 +20,14 @@
       "oauth": {
         "clientName": "pi"
       }
+    },
+    "pi-sessions": {
+      "type": "stdio",
+      "command": "/opt/homebrew/bin/node",
+      "args": [
+        "/Users/morr/dotfiles/bin/mcp-pi-sessions.mjs"
+      ],
+      "exposure": "direct"
     }
   }
 }

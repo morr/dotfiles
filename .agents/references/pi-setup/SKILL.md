@@ -11,6 +11,10 @@ Two executables share one agent directory, `~/.pi/agent`: **pi-bolt** (`~/.local
 
 What is edited by hand lives in `~/dotfiles` and reaches `~` through `do_symlink`, whose list is the source of truth: pi's own files under `dotfiles/.pi/agent/`, the terminal's `.wezterm.lua`, the shell's `.zshrc` and `.zshenv`, and `~/.agents`. A path in `~` and its target in dotfiles are the same file; a new one needs a line in `do_symlink` and a run of it. Two places are generated where they stand: `~/.pi/agent/npm/` (`package-lock.json`, `node_modules/`) and `~/.pi/agent/bin/`.
 
+## MCP servers
+
+`mcp.json` declares them; the self-written ones are stdio programs without dependencies in `dotfiles/bin/mcp-*.mjs`: `mcp-pi-sessions` reads the session files (its skill is `pi-sessions`, exposure `direct`), beside `mcp-coderabbit` and `mcp-artifacts`.
+
 ## Packages and extensions
 
 - `pi install npm:<name>` (either executable) installs a package: it is recorded in `packages` of `settings.json` and in `~/.pi/agent/npm/package.json`.
