@@ -18,6 +18,7 @@ files = %w[
   .pi/agent/models.json
   .pi/agent/themes
   .pi/agent/extensions
+  .pi/agent/agents
   .pi/agent/npm/package.json
   .mcp.json
   .agents/mcp.json
@@ -85,9 +86,13 @@ symlink("#{current_dir}/.agents/local-patches", "#{Dir.home}/.agents/local-patch
 # ZCode-only skills live in the repo, the whole directory linked into the app's
 # skills dir (the shared ones it finds in ~/.agents/skills by itself)
 symlink("#{current_dir}/.zcode/skills", "#{Dir.home}/.zcode/skills")
+# The agent types a code-review walk spawns (fixer, deep-fixer, planner, verifier)
+# are written per harness, so each harness links its own directory whole
+symlink("#{current_dir}/.zcode/agents", "#{Dir.home}/.zcode/agents")
 # ~/.agents/skills is a real directory, so a versioned skill is linked into it one by one
 symlink("#{current_dir}/.agents/skills/code-review", "#{Dir.home}/.agents/skills/code-review")
 symlink("#{current_dir}/.agents/skills/pi-sessions", "#{Dir.home}/.agents/skills/pi-sessions")
+symlink("#{current_dir}/.agents/skills/issue-walk", "#{Dir.home}/.agents/skills/issue-walk")
 # References are read by path, outside the skill catalogs; the whole directory is linked
 symlink("#{current_dir}/.agents/references", "#{Dir.home}/.agents/references")
 

@@ -9,7 +9,7 @@ Two executables share one agent directory, `~/.pi/agent`: **pi-bolt** (`~/.local
 
 ## Where configuration lives
 
-What is edited by hand lives in `~/dotfiles` and reaches `~` through `do_symlink`, whose list is the source of truth: pi's own files under `dotfiles/.pi/agent/`, the terminal's `.wezterm.lua`, the shell's `.zshrc` and `.zshenv`, and `~/.agents`. A path in `~` and its target in dotfiles are the same file; a new one needs a line in `do_symlink` and a run of it. Two places are generated where they stand: `~/.pi/agent/npm/` (`package-lock.json`, `node_modules/`) and `~/.pi/agent/bin/`.
+What is edited by hand lives in `~/dotfiles` and reaches `~` through `do_symlink`, whose list is the source of truth: pi's own files under `dotfiles/.pi/agent/`, the terminal's `.wezterm.lua`, the shell's `.zshrc` and `.zshenv`, and `~/.agents`. A path in `~` and its target in dotfiles are the same file; a new one needs a line in `do_symlink` and a run of it. User-level agents — the ones a `/code-review` walk spawns (`fixer`, `deep-fixer`, `planner`, `verifier`) — are such a set: `dotfiles/.pi/agent/agents/`, linked whole; a repository's own agents stay in its `.pi/agents/`. Two places are generated where they stand: `~/.pi/agent/npm/` (`package-lock.json`, `node_modules/`) and `~/.pi/agent/bin/`.
 
 ## MCP servers
 
