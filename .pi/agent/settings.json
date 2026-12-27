@@ -21,7 +21,8 @@
     "npm:@dpaluy/pi-browser",
     "npm:@cheetahbyte/pi-hooks",
     "npm:@juicesharp/rpiv-ask-user-question",
-    "npm:pi-image-view"
+    "npm:pi-image-view",
+    "npm:@saadjs/pi-keep-awake"
   ],
   "hideThinkingBlock": true,
   "fullscreenWheelScrollLines": 3,

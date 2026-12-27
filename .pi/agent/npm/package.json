@@ -5,6 +5,7 @@
     "@cheetahbyte/pi-hooks": "^0.3.0",
     "@dpaluy/pi-browser": "^0.2.2",
     "@juicesharp/rpiv-ask-user-question": "^2.16.0",
+    "@saadjs/pi-keep-awake": "^0.1.1",
     "@tintinweb/pi-subagents": "^0.27.0",
     "pi-btw": "^0.11.1",
     "pi-image-view": "^0.5.0",
