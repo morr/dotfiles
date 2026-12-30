@@ -9,3 +9,4 @@ sing-box/relay.env
 .google_client.secret
 .google_service_account.secret.json
 .zai_api_key.secret
+__pycache__/
