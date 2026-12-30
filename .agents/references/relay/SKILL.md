@@ -131,6 +131,6 @@ its README (the system proxy of macOS towards the entrance, what stays in the ma
 `secrets/relay.env` (Reality keys, `short_id`, UUIDs, `RELAY_SERVER`, `KEENETIC_*`), `~/.config/sing-box`
 (symlink), `Library/LaunchAgents/com.morr.relay.plist` (the autostart; symlinked like the other agents) with
 `Library/relay-watcher.app` (the bundle launchd runs, so that Login Items names the item `relay-watcher`,
-not the interpreter), `~/Library/Caches/relay/` (rendered config, pid, rule-set cache, served profiles),
-`~/Library/Logs/relay/sing-box.log`. The completion `_relay` sits beside `_pi-bolt` under
+not the interpreter), `~/Library/Caches/relay/` (rendered config, pid, rule-set cache, served profiles, `ui.json` — the devices
+the live view had folded, kept by name between runs), `~/Library/Logs/relay/sing-box.log`. The completion `_relay` sits beside `_pi-bolt` under
 `dotfiles/.oh-my-zsh/custom/completions/`.

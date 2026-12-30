@@ -65,6 +65,7 @@ PID_FILE = RUNTIME / "relay.pid"
 GEO_CACHE = RUNTIME / "geo.json"
 GEO_TTL = 7 * 24 * 3600
 SERVE_DIR = RUNTIME / "serve"            # profiles offered over HTTP on the LAN (relay qr)
+UI_STATE = RUNTIME / "ui.json"          # what the live view remembers between runs: the devices folded
 SERVE_PID = RUNTIME / "serve.pid"
 SERVE_ADDR = RUNTIME / "serve.addr"
 SERVE_PORT = RUNTIME / "serve.port"
@@ -1237,11 +1238,26 @@ class Watch:
         self.prev, self.prev_total, self.last_tick = {}, None, None
         self.error = None
         self.fold, self.hide_direct, self.each, self.sort, self.sel, self.first = set(), False, False, 0, 0, 0
+        self.fold = self.load_fold()
         self.sel_lines, self.band_lines = set(), set()      # the selected row; the device rows, drawn on their own band
         self.interval = 1.0
         self.home_host, self.geo_note = {}, {}
         self.sources_done = False
         self._stop = threading.Event()
+
+    def load_fold(self):
+        """the devices folded last time, by name; a renamed or unknown one is dropped — the `…` group too"""
+        try:
+            known = set(self.names.values())
+            return {d for d in json.loads(UI_STATE.read_text())["fold"] if d in known}
+        except (OSError, ValueError, KeyError, TypeError):
+            return set()
+
+    def save_fold(self):
+        try:
+            UI_STATE.write_text(json.dumps({"fold": sorted(self.fold)}) + "\n")
+        except OSError:
+            pass                                     # the view goes on; the next run starts unfolded
 
     def start(self):
         threading.Thread(target=self._sources_loop, daemon=True).start()
@@ -1587,6 +1603,7 @@ def _watch_loop(scr, view, env):
         elif key in (ord(" "), 10, 13, ord("c"), curses.KEY_LEFT, curses.KEY_RIGHT):
             if rows and 0 <= view.sel < len(rows):
                 view.fold ^= {rows[view.sel][1]}
+                view.save_fold()
         elif key == ord("d"):
             view.hide_direct = not view.hide_direct
         elif key == ord("m"):
