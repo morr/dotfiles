@@ -6,3 +6,4 @@ iterm2_venv
 .google_service_account.secret.json
 .proxy_url*.secret
 .zai_api_key.secret
+sing-box/relay.env

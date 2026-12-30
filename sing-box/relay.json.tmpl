@@ -1,0 +1,140 @@
+{
+  "$schema": "https://sing-box.sagernet.org/schema.json",
+  "log": {
+    "level": "{{RELAY_LOG_LEVEL}}",
+    "timestamp": true,
+    "output": "{{RELAY_LOG_FILE}}"
+  },
+  "dns": {
+    "servers": [
+      {
+        "type": "local",
+        "tag": "local"
+      }
+    ]
+  },
+  "inbounds": [
+    {
+      "type": "vless",
+      "tag": "vless-in",
+      "listen": "::",
+      "listen_port": {{RELAY_PORT}},
+      "users": [
+        {
+          "name": "iphone",
+          "uuid": "{{RELAY_UUID_IPHONE}}",
+          "flow": "xtls-rprx-vision"
+        },
+        {
+          "name": "ipad",
+          "uuid": "{{RELAY_UUID_IPAD}}",
+          "flow": "xtls-rprx-vision"
+        }
+      ],
+      "tls": {
+        "enabled": true,
+        "server_name": "{{RELAY_SERVER_NAME}}",
+        "reality": {
+          "enabled": true,
+          "handshake": {
+            "server": "{{RELAY_SERVER_NAME}}",
+            "server_port": 443
+          },
+          "private_key": "{{RELAY_REALITY_PRIVATE_KEY}}",
+          "short_id": [
+            "{{RELAY_SHORT_ID}}"
+          ]
+        }
+      }
+    }
+  ],
+  "outbounds": [
+    {
+      "type": "socks",
+      "tag": "ssh-socks",
+      "server": "127.0.0.1",
+      "server_port": 5555,
+      "version": "5",
+      "network": "tcp"
+    },
+    {
+      "type": "direct",
+      "tag": "direct",
+      "domain_resolver": {
+        "server": "local",
+        "strategy": "prefer_ipv4"
+      }
+    }
+  ],
+  "http_clients": [
+    {
+      "tag": "rules-http",
+      "detour": "ssh-socks"
+    }
+  ],
+  "route": {
+    "rules": [
+      {
+        "action": "sniff"
+      },
+      {
+        "domain_suffix": [
+          "reddit.com",
+          "redd.it",
+          "redditstatic.com",
+          "redditmedia.com"
+        ],
+        "action": "route",
+        "outbound": "direct"
+      },
+      {
+        "rule_set": [
+          "geosite-ru"
+        ],
+        "action": "route",
+        "outbound": "direct"
+      },
+      {
+        "rule_set": [
+          "geoip-ru"
+        ],
+        "action": "route",
+        "outbound": "direct"
+      },
+      {
+        "port": 53,
+        "action": "hijack-dns"
+      },
+      {
+        "network": "udp",
+        "port": 443,
+        "action": "reject"
+      },
+      {
+        "network": "udp",
+        "action": "reject"
+      }
+    ],
+    "rule_set": [
+      {
+        "type": "remote",
+        "tag": "geosite-ru",
+        "url": "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ru.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "geoip-ru",
+        "url": "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ru.srs"
+      }
+    ],
+    "default_domain_resolver": "local",
+    "default_http_client": "rules-http",
+    "final": "ssh-socks"
+  },
+  "experimental": {
+    "cache_file": {
+      "enabled": true,
+      "path": "{{RELAY_CACHE_DB}}"
+    }
+  }
+}

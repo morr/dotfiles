@@ -32,6 +32,7 @@ files = %w[
 config_dirs = %w[
   nvim
   bat
+  sing-box
 ]
 
 current_dir = `pwd`.strip

@@ -21,6 +21,7 @@ brew 'git'
 brew 'wget'
 # brew 'asdf'
 brew 'gh' # github cli
+brew 'sing-box' # proxy relay for iPhone/iPad, see bin/relay
 
 brew 'overmind'
 brew 'tmux'

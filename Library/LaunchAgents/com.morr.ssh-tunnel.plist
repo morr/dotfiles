@@ -12,7 +12,6 @@
         <string>-D</string>
         <string>5555</string>
         <string>-q</string>
-        <string>-C</string>
         <string>-N</string>
         <string>airflow</string>
     </array>

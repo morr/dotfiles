@@ -1,0 +1,631 @@
+#!/usr/bin/env python3
+"""relay — proxy relay for iPhone/iPad: sing-box (VLESS + Reality) on this Mac → socks 127.0.0.1:5555
+(the launchd ssh tunnel to Frankfurt). Started by hand; lives under `caffeinate` exactly as long as it runs.
+
+  relay init                  create sing-box/relay.env with fresh keys (keeps an existing file)
+  relay check                 render the server config and run `sing-box check`
+  relay up / down / status    start / stop / show the relay
+  relay selftest              own server + client instances on spare ports: exit IP, .ru and reddit
+                              go direct, everything else through the tunnel, a bad UUID is logged with its source
+  relay hairpin               from the LAN, reach the relay through the router's WAN address (what phones do at home)
+  relay who                   peers connected right now, grouped by IP, with operator and a ⚠ for strangers
+  relay log [N]               last N lines of the relay log (default 50), source addresses annotated
+  relay profile iphone|ipad   print the sing-box MT (iOS) client profile
+  relay rotate iphone|ipad    new UUID for the device (then `relay down && relay up`, new profile)
+  relay geo IP...             cached geo lookup
+
+Files: dotfiles/sing-box/relay.json.tmpl (committed), dotfiles/sing-box/relay.env (keys, git-ignored);
+runtime in ~/Library/Caches/relay (rendered config, pid, rule-set cache); log ~/Library/Logs/relay/sing-box.log.
+"""
+import ipaddress
+import json
+import os
+import re
+import signal
+import socket
+import subprocess
+import sys
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+DOTFILES = Path(__file__).resolve().parent.parent
+CONF_DIR = DOTFILES / "sing-box"
+TEMPLATE = CONF_DIR / "relay.json.tmpl"
+ENV_FILE = CONF_DIR / "relay.env"
+RUNTIME = Path.home() / "Library" / "Caches" / "relay"
+LOG_FILE = Path.home() / "Library" / "Logs" / "relay" / "sing-box.log"
+CACHE_DB = RUNTIME / "cache.db"
+RENDERED = RUNTIME / "relay.json"
+PID_FILE = RUNTIME / "relay.pid"
+GEO_CACHE = RUNTIME / "geo.json"
+GEO_TTL = 7 * 24 * 3600
+
+DEFAULTS = {
+    "RELAY_PORT": "2443",                # LAN port on this Mac; Keenetic forwards WAN 443 here (puma-dev holds 443)
+    "RELAY_PUBLIC_PORT": "443",
+    "RELAY_SERVER_NAME": "www.microsoft.com",   # Reality: SNI the phones send and the site a probe is shown
+    "RELAY_SOCKS_PORT": "5555",
+    "RELAY_LOG_LEVEL": "info",
+    "RELAY_ALLOW": "AS31133 Beeline VimpelCom ВымпелКом",   # operator markers; country must be RU as well
+}
+SECRETS = ("RELAY_REALITY_PRIVATE_KEY", "RELAY_REALITY_PUBLIC_KEY", "RELAY_SHORT_ID",
+           "RELAY_UUID_IPHONE", "RELAY_UUID_IPAD")
+# RELAY_SERVER (the WAN address phones connect to — home IP or KeenDNS name) lives in relay.env as well: this repo is public.
+
+
+def say(*a):
+    print(*a, flush=True)
+
+
+def die(msg, code=1):
+    print("relay: " + msg, file=sys.stderr, flush=True)
+    sys.exit(code)
+
+
+# ---------------------------------------------------------------- config
+
+def load_env():
+    env = dict(DEFAULTS)
+    if ENV_FILE.exists():
+        for line in ENV_FILE.read_text().splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            env[k.strip()] = v.strip()
+    return env
+
+
+def need_secrets(env):
+    missing = [k for k in SECRETS if not env.get(k)]
+    if missing:
+        die(f"{ENV_FILE} lacks {', '.join(missing)} — run: relay init")
+
+
+def render(env, **over):
+    need_secrets(env)
+    vals = dict(env)
+    vals.update({k: str(v) for k, v in over.items()})
+    vals.setdefault("RELAY_LOG_FILE", str(LOG_FILE))
+    vals.setdefault("RELAY_CACHE_DB", str(CACHE_DB))
+    text = TEMPLATE.read_text()
+    for k, v in vals.items():
+        text = text.replace("{{" + k + "}}", v)
+    left = sorted(set(re.findall(r"\{\{[A-Z_]+\}\}", text)))
+    if left:
+        die(f"template placeholders without a value: {left}")
+    return text
+
+
+def write_rendered(env, path=RENDERED, **over):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(render(env, **over))
+    os.chmod(path, 0o600)
+    return path
+
+
+def sing_box(*args):
+    return subprocess.run(["sing-box", *args], capture_output=True, text=True)
+
+
+# ---------------------------------------------------------------- process state
+
+def port_open(host, port, timeout=1.0):
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def port_free(port):
+    for host in ("0.0.0.0", "::"):
+        s = socket.socket(socket.AF_INET6 if host == "::" else socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            s.bind((host, port))
+        except OSError:
+            return False
+        finally:
+            s.close()
+    return True
+
+
+def wait_port(port, timeout):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if port_open("127.0.0.1", port, 0.3):
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def running_pid():
+    try:
+        pid = int(PID_FILE.read_text().strip())
+    except (OSError, ValueError):
+        return None
+    cmd = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout
+    if "sing-box run" in cmd:
+        return pid
+    return None
+
+
+def listeners(port):
+    r = subprocess.run(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN"], capture_output=True, text=True)
+    return "\n".join(l for l in r.stdout.splitlines()[1:] if l.strip()) or "(nothing)"
+
+
+def peers(port):
+    """{remote ip: open connections} for established TCP connections to the relay port."""
+    out = subprocess.run(["netstat", "-an", "-p", "tcp"], capture_output=True, text=True).stdout
+    counts = {}
+    for line in out.splitlines():
+        f = line.split()
+        if len(f) < 6 or f[0] not in ("tcp4", "tcp6") or f[5] != "ESTABLISHED":
+            continue
+        local, remote = f[3], f[4]
+        if not local.endswith(f".{port}"):
+            continue
+        ip = remote.rsplit(".", 1)[0].split("%")[0]
+        counts[ip] = counts.get(ip, 0) + 1
+    return counts
+
+
+def tail(path, n):
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            f.seek(max(0, size - 256 * 1024))
+            return f.read().decode("utf-8", "replace").splitlines()[-n:]
+    except OSError:
+        return []
+
+
+# ---------------------------------------------------------------- geo
+
+def load_geo():
+    try:
+        return json.loads(GEO_CACHE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def is_private(ip):
+    try:
+        return ipaddress.ip_address(ip).is_private
+    except ValueError:
+        return False
+
+
+def geo(ip):
+    cache = load_geo()
+    e = cache.get(ip)
+    if e and time.time() - e.get("_t", 0) < GEO_TTL:
+        return e
+    if is_private(ip):
+        e = {"_t": time.time(), "private": True}
+    else:
+        url = ("http://ip-api.com/json/" + urllib.parse.quote(ip) +
+               "?fields=status,country,countryCode,regionName,city,isp,org,as,mobile,proxy,hosting,message")
+        try:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # never via the tunnel proxy
+            e = json.loads(opener.open(url, timeout=10).read())
+        except Exception as ex:   # network down or rate limit: keep the IP, say so
+            e = {"_err": str(ex)}
+        e["_t"] = time.time() - (GEO_TTL - 600 if "_err" in e else 0)   # retry errors in 10 minutes
+    cache[ip] = e
+    GEO_CACHE.parent.mkdir(parents=True, exist_ok=True)
+    GEO_CACHE.write_text(json.dumps(cache, ensure_ascii=False))
+    return e
+
+
+def operator(e):
+    return (e.get("as") or e.get("isp") or e.get("org") or "").strip()
+
+
+def flag(e, env):
+    if e.get("private"):
+        return "lan"
+    if "_err" in e and not e.get("countryCode"):
+        return "? " + e["_err"][:40]
+    text = f"{e.get('as', '')} {e.get('isp', '')} {e.get('org', '')}".lower()
+    if e.get("countryCode") != "RU":
+        return "⚠ not RU"
+    if not any(m.lower() in text for m in env["RELAY_ALLOW"].split()):
+        return "⚠ operator not in RELAY_ALLOW"
+    if e.get("hosting") or e.get("proxy"):
+        return "⚠ hosting/proxy"
+    return "ok"
+
+
+# ---------------------------------------------------------------- commands
+
+def cmd_init():
+    if ENV_FILE.exists():
+        say(f"keep {ENV_FILE} (delete it first to rotate everything)")
+        return
+    kp = sing_box("generate", "reality-keypair").stdout
+    priv = re.search(r"PrivateKey:\s*(\S+)", kp)
+    pub = re.search(r"PublicKey:\s*(\S+)", kp)
+    if not (priv and pub):
+        die("sing-box generate reality-keypair gave no keys:\n" + kp)
+    vals = {
+        "RELAY_REALITY_PRIVATE_KEY": priv.group(1),
+        "RELAY_REALITY_PUBLIC_KEY": pub.group(1),
+        "RELAY_SHORT_ID": sing_box("generate", "rand", "--hex", "8").stdout.strip(),
+        "RELAY_UUID_IPHONE": sing_box("generate", "uuid").stdout.strip(),
+        "RELAY_UUID_IPAD": sing_box("generate", "uuid").stdout.strip(),
+    }
+    if not all(vals.values()):
+        die("sing-box generate produced empty values:\n" + json.dumps(vals, indent=1))
+    lines = ["# relay keys — never committed (see .gitignore). Non-secret settings: defaults in bin/relay, override here.",
+             "# RELAY_SERVER=<home WAN IP or KeenDNS name> — the address the phones connect to (required for `relay profile`)"]
+    lines += [f"{k}={v}" for k, v in vals.items()]
+    ENV_FILE.write_text("\n".join(lines) + "\n")
+    os.chmod(ENV_FILE, 0o600)
+    say(f"written {ENV_FILE} (0600)")
+
+
+def cmd_rotate(device):
+    if device not in ("iphone", "ipad"):
+        die("usage: relay rotate iphone|ipad")
+    if not ENV_FILE.exists():
+        die(f"no {ENV_FILE}; run: relay init")
+    key = f"RELAY_UUID_{device.upper()}"
+    new = sing_box("generate", "uuid").stdout.strip()
+    lines = [f"{key}={new}" if l.startswith(key + "=") else l for l in ENV_FILE.read_text().splitlines()]
+    ENV_FILE.write_text("\n".join(lines) + "\n")
+    say(f"{key} rotated; if the relay runs: relay down && relay up; then a new profile: relay profile {device}")
+
+
+def cmd_check():
+    env = load_env()
+    cfg = write_rendered(env)
+    r = sing_box("check", "-c", str(cfg))
+    say((r.stdout + r.stderr).strip() or f"ok: {cfg}")
+
+
+def cmd_up():
+    env = load_env()
+    need_secrets(env)
+    pid = running_pid()
+    if pid:
+        say(f"relay: already running (pid {pid})")
+        return
+    port, socks = int(env["RELAY_PORT"]), int(env["RELAY_SOCKS_PORT"])
+    if not port_open("127.0.0.1", socks, 2):
+        die(f"nothing listens on 127.0.0.1:{socks} — the ssh tunnel is down (launchctl list | grep ssh-tunnel)")
+    if not port_free(port):
+        die(f"port {port} is busy:\n{listeners(port)}")
+    cfg = write_rendered(env)
+    r = sing_box("check", "-c", str(cfg))
+    if r.returncode != 0:
+        die("sing-box check failed:\n" + (r.stdout + r.stderr).strip())
+    LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    out = open(RUNTIME / "relay.out", "ab")
+    p = subprocess.Popen(["caffeinate", "-i", "-s", "sing-box", "run", "-c", str(cfg)],
+                         stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                         cwd=str(RUNTIME), start_new_session=True)
+    PID_FILE.write_text(f"{p.pid}\n")
+    if not wait_port(port, 20):     # the first start downloads the rule-sets through the tunnel
+        if p.poll() is not None:
+            die(f"sing-box exited at once (code {p.returncode}):\n" + "\n".join(tail(RUNTIME / "relay.out", 20)))
+        die(f"started (pid {p.pid}) but port {port} is not answering after 20 s — see {LOG_FILE}")
+    say(f"relay: up (pid {p.pid}), :{port} → socks 127.0.0.1:{socks}; log {LOG_FILE}; stop with: relay down")
+
+
+def cmd_down():
+    pid = running_pid()
+    if not pid:
+        PID_FILE.unlink(missing_ok=True)
+        say("relay: not running")
+        return
+    os.killpg(pid, signal.SIGTERM)      # the whole group: caffeinate and sing-box under it
+    for _ in range(50):
+        if not alive(pid):
+            break
+        time.sleep(0.1)
+    else:
+        os.killpg(pid, signal.SIGKILL)
+        time.sleep(0.5)
+    PID_FILE.unlink(missing_ok=True)
+    say("relay: down")
+
+
+def cmd_status():
+    env = load_env()
+    port = int(env["RELAY_PORT"])
+    pid = running_pid()
+    if not pid:
+        say(f"relay: not running (port {port} {'open' if port_open('127.0.0.1', port, 0.5) else 'closed'})")
+        return
+    etime = subprocess.run(["ps", "-o", "etime=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    group = subprocess.run(["pgrep", "-g", str(pid)], capture_output=True, text=True).stdout.split()   # sing-box + its caffeinate
+    assertions = subprocess.run(["pmset", "-g", "assertions"], capture_output=True, text=True).stdout
+    held = [l for l in assertions.splitlines() if "caffeinate" in l.lower() and any(f"pid {p}(caffeinate)" in l for p in group)]
+    kinds = ", ".join(sorted({k for l in held for k in re.findall(r"Prevent\w+", l)})) or "none"
+    n = sum(peers(port).values())
+    say(f"relay: running, pid {pid}, up {etime}, port {port}, {n} connection(s)")
+    say(f"sleep assertions held by the relay's caffeinate: {kinds}")
+    say(f"config: {RENDERED}; log: {LOG_FILE}")
+
+
+def client_profile(env, uuid, server, server_port):
+    return {
+        "log": {"level": "warn"},
+        "dns": {
+            "servers": [{"type": "https", "tag": "doh", "server": "1.1.1.1", "detour": "relay"}],
+            # IPv4 only: the home network has no IPv6, and a dead AAAA answer behind the relay looks like a working
+            # connection to the app. Empty NOERROR instead of a filtered lookup.
+            "rules": [{"query_type": ["AAAA", "HTTPS"], "action": "predefined", "rcode": "NOERROR",
+                       "answer": [], "ns": [], "extra": []}],
+        },
+        "inbounds": [{
+            "type": "tun", "tag": "tun",
+            "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"], "mtu": 1500,
+            "auto_route": True, "strict_route": True,
+        }],
+        "outbounds": [
+            {
+                "type": "vless", "tag": "relay", "server": server, "server_port": server_port,
+                "uuid": uuid, "flow": "xtls-rprx-vision",
+                "tls": {
+                    "enabled": True, "server_name": env["RELAY_SERVER_NAME"],
+                    "utls": {"enabled": True, "fingerprint": "chrome"},
+                    "reality": {"enabled": True, "public_key": env["RELAY_REALITY_PUBLIC_KEY"], "short_id": env["RELAY_SHORT_ID"]},
+                },
+            },
+            {"type": "direct", "tag": "direct"},
+        ],
+        "route": {
+            "rules": [
+                {"action": "sniff"},
+                {"protocol": "dns", "action": "hijack-dns"},                 # app DNS → DoH through the relay
+                {"ip_is_private": True, "action": "route", "outbound": "direct"},   # home LAN: router admin, AirDrop
+                {"network": "udp", "port": 443, "action": "reject"},          # QUIC: fall back to TCP at once
+                {"network": "udp", "action": "reject"},                      # Vision carries TCP only
+            ],
+            "final": "relay",
+        },
+    }
+
+
+def cmd_profile(device):
+    if device not in ("iphone", "ipad"):
+        die("usage: relay profile iphone|ipad")
+    env = load_env()
+    need_secrets(env)
+    server = env.get("RELAY_SERVER") or die("RELAY_SERVER is not set in sing-box/relay.env — the address the phones connect to")
+    profile = client_profile(env, env[f"RELAY_UUID_{device.upper()}"], server, int(env["RELAY_PUBLIC_PORT"]))
+    tmp = RUNTIME / f"profile-{device}.json"
+    tmp.parent.mkdir(parents=True, exist_ok=True)
+    tmp.write_text(json.dumps(profile, indent=2, ensure_ascii=False) + "\n")
+    r = sing_box("check", "-c", str(tmp))
+    if r.returncode != 0:
+        die("profile does not pass sing-box check:\n" + (r.stdout + r.stderr).strip())
+    print(json.dumps(profile, indent=2, ensure_ascii=False))
+
+
+def curl(*args, body=False):
+    base = ["curl", "-sS", "--noproxy", "", "--max-time", "25"]
+    if not body:
+        base += ["-o", "/dev/null", "-w", "%{http_code}"]
+    r = subprocess.run(base + list(args), capture_output=True, text=True)
+    return r.returncode, (r.stdout if body else r.stdout.strip()), r.stderr.strip()
+
+
+def cmd_selftest():
+    env = load_env()
+    need_secrets(env)
+    socks = int(env["RELAY_SOCKS_PORT"])
+    srv_port = int(env["RELAY_PORT"]) + 1
+    if not port_open("127.0.0.1", socks, 2):
+        die(f"nothing listens on 127.0.0.1:{socks} — the ssh tunnel is down")
+    for p in (srv_port, 1080, 1081):
+        if not port_free(p):
+            die(f"port {p} is busy:\n{listeners(p)}")
+    tdir = RUNTIME / "selftest"
+    tdir.mkdir(parents=True, exist_ok=True)
+    (tdir / "cache.db").unlink(missing_ok=True)      # a fresh rule-set download through the tunnel every run
+    srv_log, cli_log = tdir / "server.log", tdir / "client.log"
+    for f in tdir.glob("*.out"):
+        f.unlink(missing_ok=True)
+    for f in (srv_log, cli_log):
+        f.unlink(missing_ok=True)
+    server_cfg = write_rendered(env, tdir / "server.json", RELAY_PORT=srv_port, RELAY_LOG_LEVEL="debug",
+                                RELAY_LOG_FILE=str(srv_log), RELAY_CACHE_DB=str(tdir / "cache.db"))
+
+    def client_cfg(name, uuid, listen_port):
+        cfg = client_profile(env, uuid, "127.0.0.1", srv_port)
+        cfg["log"] = {"level": "info", "timestamp": True, "output": str(cli_log)}
+        cfg["inbounds"] = [{"type": "socks", "tag": "test-in", "listen": "127.0.0.1", "listen_port": listen_port}]
+        cfg["dns"] = {"servers": [{"type": "local", "tag": "local"}]}
+        cfg["route"]["rules"] = [{"action": "sniff"}]
+        cfg["route"]["default_domain_resolver"] = "local"
+        cfg.pop("experimental", None)
+        path = tdir / name
+        path.write_text(json.dumps(cfg, indent=2))
+        return path
+
+    good_cfg, bad_cfg = client_cfg("client-good.json", env["RELAY_UUID_IPHONE"], 1080), \
+        client_cfg("client-bad.json", "00000000-0000-0000-0000-000000000000", 1081)
+
+    procs = []
+
+    def start(cfg):
+        out = open(tdir / (cfg.stem + ".out"), "ab")
+        p = subprocess.Popen(["sing-box", "run", "-c", str(cfg)], cwd=str(tdir), stdin=subprocess.DEVNULL,
+                             stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+        procs.append(p)
+        return p
+
+    def stop_all():
+        for p in procs:
+            if p.poll() is None:
+                os.killpg(p.pid, signal.SIGTERM)
+        for p in procs:
+            try:
+                p.wait(5)
+            except subprocess.TimeoutExpired:
+                os.killpg(p.pid, signal.SIGKILL)
+
+    results = []
+    try:
+        srv = start(server_cfg)
+        if not wait_port(srv_port, 30):
+            die("test server did not come up:\n" + "\n".join(tail(tdir / "server.out", 20)))
+        start(good_cfg)
+        if not wait_port(1080, 5):
+            die("test client did not come up:\n" + "\n".join(tail(tdir / "client-good.out", 20)))
+
+        rc, ref, err = curl("--socks5-hostname", f"127.0.0.1:{socks}", "https://api.ipify.org", body=True)
+        rc, exit_ip, err = curl("-x", "socks5h://127.0.0.1:1080", "https://api.ipify.org", body=True)
+        results.append(("exit IP through the relay", "ok" if rc == 0 and exit_ip == ref else f"FAIL (relay {exit_ip!r}, tunnel {ref!r}) {err}"))
+        for name, args, want in [
+            ("ya.ru (expect direct)", ["-x", "socks5h://127.0.0.1:1080", "https://ya.ru/"], "200"),
+            ("www.reddit.com by name (expect direct)", ["-x", "socks5h://127.0.0.1:1080", "https://www.reddit.com/"], "200"),
+            ("www.reddit.com by IP, name sniffed (expect direct)", ["-x", "socks5://127.0.0.1:1080", "https://www.reddit.com/"], "200"),
+            ("github.com (expect tunnel)", ["-x", "socks5h://127.0.0.1:1080", "https://github.com/"], "200"),
+        ]:
+            rc, code, err = curl(*args)
+            results.append((name, "ok" if rc == 0 and code[:1] in ("2", "3") else f"FAIL (curl {rc}, http {code!r}) {err[:120]}"))
+
+        start(bad_cfg)                        # the server stays up: only the UUID is wrong
+        if not wait_port(1081, 5):
+            die("bad-UUID client did not come up")
+        rc, code, err = curl("-x", "socks5h://127.0.0.1:1081", "https://api.ipify.org")
+        results.append(("bad UUID is refused", "ok" if rc != 0 else f"FAIL (http {code!r})"))
+    finally:
+        stop_all()
+
+    say("".join(f"{name:<52} {status}\n" for name, status in results))
+
+    # routing as the test server saw it: per connection id, the inbound destination and the outbound used
+    dest, rule, out, refused = {}, {}, {}, []
+    for line in tail(srv_log, 5000):
+        m = re.search(r"\[(\d+) \d+ms\] inbound/\w+\[[^\]]*\]: (?:\[\w+\] )?inbound connection to (\S+)", line)
+        if m:
+            dest[m.group(1)] = m.group(2)
+        m = re.search(r"\[(\d+) \d+ms\] router: match\[(\d+)\](.*?) => route\((\w+)\)", line)
+        if m:
+            rule[m.group(1)] = f"rule {m.group(2)} {m.group(3).strip() or '(action)'}"
+        m = re.search(r"\[(\d+) \d+ms\] outbound/\w+\[([^\]]+)\]: outbound connection to", line)
+        if m:
+            out[m.group(1)] = m.group(2)
+        m = re.search(r"ERROR \[\d+ \d+ms\] inbound/\w+\[[^\]]+\]: process connection from (\S+): (.*)$", line)
+        if m:
+            refused.append(f"from {m.group(1)}: {m.group(2)}")
+    say("routing decisions in the test server log:")
+    for cid, d in dest.items():
+        say(f"  {d:<36} → {out.get(cid, '?'):<10} {rule.get(cid, '')}")
+    say("refused connections (the first one is the test's own port probe; a scanner looks the same):")
+    say("".join(f"  {r}\n" for r in refused) or "  (none)")
+    say(f"full logs: {srv_log}, {cli_log}")
+
+
+def cmd_hairpin():
+    env = load_env()
+    sni, server = env["RELAY_SERVER_NAME"], env.get("RELAY_SERVER") or die("RELAY_SERVER is not set in sing-box/relay.env")
+    if not running_pid():
+        say("relay: not running — start it first (relay up), the test needs something behind the forward")
+    rc, code, err = curl("-k", "--resolve", f"{sni}:443:{server}", f"https://{sni}/")
+    if rc == 0:
+        say(f"hairpin ok: {server}:443 answered with http {code} through the relay (TLS handshake with {sni} forwarded)")
+    else:
+        say(f"hairpin FAILED (curl {rc}): {err[:200]}\n  — from the LAN the WAN address does not reach the relay; phones at home need a profile with 192.168.1.125")
+
+
+def cmd_who():
+    env = load_env()
+    port = int(env["RELAY_PORT"])
+    pid = running_pid()
+    say(f"relay: {'running, pid ' + str(pid) if pid else 'not running'}; port {port}")
+    counts = peers(port)
+    if not counts:
+        say("no peers connected right now")
+        return
+    say(f"{len(counts)} peer(s), {sum(counts.values())} connection(s)")
+    say(f"{'ip':<22} {'conn':>4}  {'cc':<3} {'city':<16} {'operator / as':<44} note")
+    for ip, n in sorted(counts.items(), key=lambda kv: -kv[1]):
+        e = geo(ip)
+        city = (e.get("city") or "")[:16]
+        say(f"{ip:<22} {n:>4}  {e.get('countryCode', ''):<3} {city:<16} {operator(e)[:44]:<44} {flag(e, env)}")
+
+
+def cmd_log(n):
+    """One line per connection — who, as which user, to where, via which outbound — then the other warnings."""
+    env = load_env()
+    conns, order, errors = {}, [], []
+    for line in tail(LOG_FILE, n):
+        m = re.match(r"\S+ (\S+ \S+) (\w+) \[(\d+) \d+ms\] (.*)", line)     # +0300 2026-12-30 13:06:58 INFO [id 1ms] …
+        if not m:
+            say(line)
+            continue
+        when, level, cid, msg = m.groups()
+        when = when[11:]
+        c = conns.get(cid)
+        src = re.search(r"inbound connection from (\S+)", msg)
+        if src:
+            conns[cid] = {"when": when, "src": src.group(1)}
+            order.append(cid)
+        elif c is None:
+            if level in ("WARN", "ERROR"):
+                errors.append(f"{when}  {msg}")
+        elif "inbound connection to" in msg:
+            u = re.search(r"\[(\w+)\] inbound connection to (\S+)", msg)
+            if u:
+                c.update(user=u.group(1), dest=u.group(2))
+        elif "outbound connection to" in msg:
+            c["out"] = re.search(r"outbound/\w+\[([^\]]+)\]", msg).group(1)
+        elif level == "ERROR":
+            c["error"] = re.sub(r"^.*?: process connection from \S+: ", "", msg)
+    say(f"{'time':<8} {'from':<16} {'user':<7} {'to':<40} {'via':<10} operator")
+    for cid in order:
+        c = conns[cid]
+        ip = c["src"].rsplit(":", 1)[0]
+        via = c.get("out") or ("REFUSED" if "error" in c else "?")
+        note = f"   {c['error']}" if "error" in c else ""
+        say(f"{c['when']:<8} {ip:<16} {c.get('user', ''):<7} {c.get('dest', '?'):<40} {via:<10} {operator(geo(ip))}{note}")
+    if errors:
+        say("warnings and errors:")
+        say("\n".join(errors))
+
+
+def cmd_geo(ips):
+    env = load_env()
+    for ip in ips:
+        e = geo(ip)
+        say(f"{ip:<22} {e.get('countryCode', ''):<3} {e.get('city', ''):<16} {operator(e):<44} {flag(e, env)}")
+
+
+COMMANDS = {"init": lambda a: cmd_init(), "check": lambda a: cmd_check(), "up": lambda a: cmd_up(), "down": lambda a: cmd_down(),
+            "status": lambda a: cmd_status(), "selftest": lambda a: cmd_selftest(), "hairpin": lambda a: cmd_hairpin(),
+            "who": lambda a: cmd_who(), "log": lambda a: cmd_log(int(a[0]) if a else 50),
+            "profile": lambda a: cmd_profile(a[0] if a else ""), "rotate": lambda a: cmd_rotate(a[0] if a else ""),
+            "geo": lambda a: cmd_geo(a) if a else die("usage: relay geo IP...")}
+
+
+def main():
+    args = sys.argv[1:]
+    cmd, rest = (args[0] if args else "status"), args[1:]
+    if cmd in ("-h", "--help", "help"):
+        say(__doc__)
+        return
+    if cmd not in COMMANDS:
+        die(f"unknown command {cmd!r}; see: relay help")
+    COMMANDS[cmd](rest)
+
+
+if __name__ == "__main__":
+    main()
