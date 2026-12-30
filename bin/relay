@@ -115,8 +115,16 @@ def devices(env):
 
 
 def users_json(env):
-    users = ",\n          ".join(json.dumps({"name": n, "uuid": u, "flow": "xtls-rprx-vision"}) for n, u in devices(env))
+    # the name sing-box logs is the UUID: the device's name is a label looked up in the env when displayed,
+    # so a renamed device needs no restart — a new or rotated UUID does
+    users = ",\n          ".join(json.dumps({"name": u, "uuid": u, "flow": "xtls-rprx-vision"}) for n, u in devices(env))
     return "[\n          " + users + "\n        ]"
+
+
+def device_names(env):
+    """UUID → device name. A label in the log that is not a known UUID stays as written: the name the server
+    wrote before it logged UUIDs, or a stranger that got a handshake through."""
+    return {u: n for n, u in devices(env)}
 
 
 def render(env, **over):
@@ -364,12 +372,38 @@ def cmd_check():
     say((r.stdout + r.stderr).strip() or f"ok: {cfg}")
 
 
-def rotate_log(limit=50 * 1024 * 1024):
-    """One previous copy: sing-box.log → sing-box.log.1 once it is past limit bytes."""
+def rotate_log(limit=50 * 1024 * 1024, keep_days=30):
+    """At `relay up`, the one moment sing-box does not hold the file: lines older than keep_days are dropped,
+    a previous copy older than keep_days is deleted, and a log past limit bytes is kept as one previous copy."""
     try:
-        if LOG_FILE.stat().st_size > limit:
-            LOG_FILE.replace(LOG_FILE.with_suffix(".log.1"))
-            say(f"log rotated: {LOG_FILE.with_suffix('.log.1').name}")
+        prev = LOG_FILE.with_suffix(".log.1")
+        if prev.exists() and time.time() - prev.stat().st_mtime > keep_days * 86400:
+            prev.unlink()
+            say(f"{prev.name}: older than {keep_days} days, deleted")
+        if LOG_FILE.exists():
+            with open(LOG_FILE, errors="replace") as f:
+                lines = f.readlines()
+            # the log is append-only: everything before the first line inside the window is older than it
+            cutoff = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - keep_days * 86400))
+            first, dated = len(lines), False
+            for i, l in enumerate(lines):
+                d = l[6:25]                                     # `+0300 2026-12-30 13:06:58 INFO …`
+                if len(d) == 19 and d[4] == "-" and d[13] == ":":
+                    dated = True
+                    if d >= cutoff:
+                        first = i
+                        break
+            else:
+                first = len(lines) if dated else 0               # all old: empty it; no dates at all: keep it
+            if first:
+                tmp = LOG_FILE.with_suffix(".log.tmp")
+                with open(tmp, "w") as f:
+                    f.writelines(lines[first:])
+                tmp.replace(LOG_FILE)
+                say(f"{LOG_FILE.name}: {first} line(s) older than {keep_days} days dropped")
+        if LOG_FILE.exists() and LOG_FILE.stat().st_size > limit:
+            LOG_FILE.replace(prev)
+            say(f"log rotated: {prev.name}")
     except OSError:
         pass
 
@@ -930,9 +964,10 @@ def cmd_who(minutes=5):
         say(f"nothing in the log for the last {minutes} min")
         return
     hosts = resolve_sources(seen)
+    names = device_names(env)
     groups = {}                                   # device name, or the source for attempts without a valid user
     for c in seen:
-        key = c.get("user") or stranger_label(c)
+        key = names.get(c.get("user"), c.get("user")) or stranger_label(c)
         g = groups.setdefault(key, {"n": 0, "last": c, "src": {}, "errors": {}})
         g["n"], g["last"] = g["n"] + 1, c
         s = src_label(c.get("real") or c["ip"])
@@ -963,6 +998,7 @@ def cmd_log(n):
     env = load_env()
     conns, errors = parse_log(n)
     hosts = resolve_sources(conns)
+    names = device_names(env)
     say(f"{'time':<8} {'device':<30} {'from':<16} {'host':<18} {'to':<52} {'via':<10} note")
     for c in conns:
         via = c.get("out") or ("REFUSED" if "error" in c else "?")
@@ -973,7 +1009,7 @@ def cmd_log(n):
         d = c.get("domain")
         if d and d not in dest:
             dest = f"{dest} {d}"
-        say(f"{c['when']:<8} {(c.get('user') or stranger_label(c))[:30]:<30} {src:<16} {host_label(src, hosts)[:18]:<18} {dest[:52]:<52} {via:<10} {note}")
+        say(f"{c['when']:<8} {(names.get(c.get('user'), c.get('user')) or stranger_label(c))[:30]:<30} {src:<16} {host_label(src, hosts)[:18]:<18} {dest[:52]:<52} {via:<10} {note}")
     if errors:
         say("warnings and errors:")
         say("\n".join(errors))

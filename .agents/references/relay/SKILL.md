@@ -51,8 +51,9 @@ targets the wired address `.125`; the Mac's Wi-Fi is `.81` and nothing points at
   connect time, so the relay sees and routes by name. It is the only way a name reaches the server in
   1.14: `sniff_override_destination` is dead there. The server's own `sniff` still finds the name in a
   by-address connection (logged at debug only) and covers devices that have not picked up the profile.
-- **A device is a UUID** in `secrets/relay.env` (`RELAY_UUID_<NAME>`); the log names connections by it,
-  and `relay rotate` is what a lost phone costs: a new UUID, a new profile, nothing else.
+- **A device is a UUID** in `secrets/relay.env` (`RELAY_UUID_<NAME>`); the server logs the UUID and the
+  name is looked up when displayed, so a rename edits the env only, while a new UUID — `relay rotate` is
+  what a lost phone costs — needs `relay down && relay up` and a new profile.
 - **Profiles.** A QR carries a `sing-box://import-remote-profile` link to the LAN server (`relay qr`,
   `relay serve`), and the device ends up with a Remote-type profile that refreshes from that address —
   which is why the server's port sticks across runs. A file import gives a Local-type profile with no
@@ -78,8 +79,9 @@ targets the wired address `.125`; the Mac's Wi-Fi is `.81` and nothing points at
   snapshot: trust a mapping only for a connection still open (`netstat` says which).
 - **sing-box 1.14.** `download_detour` is gone — rule-sets download through the tunnel via `http_clients`.
   There is no `dns.strategy`: use predefined answers. Once fakeip is in play, `route.default_domain_resolver`
-  is required. The sniffed domain is logged at debug only, which is why the relay runs at that level and
-  rotates its log at 50 MB.
+  is required. The sniffed domain is logged at debug only, which is why the relay runs at that level; its
+  log grows by ~8 MB a day and is trimmed to 30 days and rotated at 50 MB at `relay up` — the one moment
+  sing-box does not hold the file — so a run longer than a month outgrows the window until the next restart.
 - **A restart burst.** When the relay comes back, a client re-dials dozens of connections in one second
   and some of its handshakes are refused as repeats; it retries and works. Harmless, and the only time
   `⚠ home device (refused handshake)` is expected.
