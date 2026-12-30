@@ -35,6 +35,12 @@
           ]
         }
       }
+    },
+    {
+      "type": "mixed",
+      "tag": "mixed-in",
+      "listen": "127.0.0.1",
+      "listen_port": {{RELAY_MIXED_PORT}}
     }
   ],
   "outbounds": [
@@ -77,9 +83,45 @@
         "outbound": "direct"
       },
       {
+        "domain": [
+          "init-p01md.apple.com",
+          "gdmf.apple.com",
+          "gdmf-ados.apple.com",
+          "mesu.apple.com",
+          "xp.apple.com",
+          "gsa.apple.com",
+          "appleid.apple.com",
+          "idmsa.apple.com",
+          "authkit.apple.com",
+          "albert.apple.com",
+          "gs.apple.com",
+          "swcdn.apple.com",
+          "swdist.apple.com",
+          "updates.cdn-apple.com"
+        ],
+        "domain_suffix": [
+          "gsa.apple.com",
+          "ess.apple.com",
+          "icloud.com",
+          "icloud-content.com",
+          "cdn-apple.com",
+          "mzstatic.com"
+        ],
+        "action": "route",
+        "outbound": "direct"
+      },
+      {
         "rule_set": [
           "geosite-ru"
         ],
+        "action": "route",
+        "outbound": "direct"
+      },
+      {
+        "inbound": [
+          "mixed-in"
+        ],
+        "ip_is_private": true,
         "action": "route",
         "outbound": "direct"
       },

@@ -1,7 +1,8 @@
 #!/bin/sh
-# System proxy of macOS: HTTP/HTTPS through privoxy (127.0.0.1:8118, homebrew.mxcl.privoxy),
-# which forwards to the ssh tunnel (com.morr.ssh-tunnel, SOCKS 127.0.0.1:5555), and the
-# bypass list from README.md. Idempotent, run as the user.
+# System proxy of macOS: HTTP/HTTPS through the relay's own entrance on loopback (127.0.0.1:1080,
+# RELAY_MIXED_PORT in bin/relay), where the Mac's traffic meets the rules written for the phones —
+# .ru and Reddit direct, Apple's identity servers direct, everything else through the ssh tunnel.
+# Idempotent, run as the user.
 #
 #   ./apply.sh              # Ethernet and Wi-Fi
 #   ./apply.sh "USB LAN"    # any other network services by name
@@ -10,16 +11,15 @@
 # then stores the whole list as one element that matches nothing.
 set -eu
 services="${*:-Ethernet Wi-Fi}"
-bypass="*.local 169.254/16 *.ru reddit.com redd.it \
-  gdmf.apple.com gdmf-ados.apple.com mesu.apple.com xp.apple.com \
-  gsa.apple.com *.gsa.apple.com appleid.apple.com idmsa.apple.com authkit.apple.com \
-  albert.apple.com gs.apple.com *.ess.apple.com *.icloud.com *.icloud-content.com \
-  swcdn.apple.com swdist.apple.com updates.cdn-apple.com *.cdn-apple.com *.mzstatic.com"
+port="${RELAY_MIXED_PORT:-1080}"
+# What macOS keeps to itself: mDNS names and link-local addresses never reach a proxy. Everything
+# else — the Apple list, .ru, Reddit — is decided by the relay, for every device at once (README.md).
+bypass="*.local 169.254/16"
 
 for service in $services; do
-  networksetup -setwebproxy "$service" 127.0.0.1 8118
+  networksetup -setwebproxy "$service" 127.0.0.1 "$port"
   networksetup -setwebproxystate "$service" on
-  networksetup -setsecurewebproxy "$service" 127.0.0.1 8118
+  networksetup -setsecurewebproxy "$service" 127.0.0.1 "$port"
   networksetup -setsecurewebproxystate "$service" on
   networksetup -setsocksfirewallproxystate "$service" off
   networksetup -setproxybypassdomains "$service" $bypass
