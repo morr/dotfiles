@@ -90,6 +90,8 @@ targets the wired address `.125`; the Mac's Wi-Fi is `.81` and nothing points at
 - Client profiles keep: LAN direct (`ip_is_private`), UDP rejected, DoH through the relay, IPv4 only.
 - The Keenetic keeps: the Mac's address reserved, the forward on the WAN interface, no UPnP.
 - Secrets and the external address live only in `secrets/relay.env`; the repository is public.
+- Nothing the live view measures goes through sing-box: the probes hit the uplinks themselves, so the view still
+  names the dead link while the relay is down.
 
 ## Traps met
 
@@ -100,7 +102,7 @@ targets the wired address `.125`; the Mac's Wi-Fi is `.81` and nothing points at
   UUID at all: its connections come from `127.0.0.1`, and that address is the device, `mac-studio`.
   An app opens several connections to one host (Chrome, Apple's services), and a tree that lists each reads
   as a bug — so the view merges the connections of one device to one destination into a line, `×N`, bytes and
-  speeds added, the newest one's time shown; `m` lists them apart, and the header's count stays the real one.
+  speeds added, the newest one's time shown; the header's count stays the real one.
 - **KeeneticOS 4.3 web API.** `GET /auth` hands a challenge; the password goes back as
   `sha256(challenge + md5(login:realm:password))`, both lowercase. `/rci/<cli path>` reads with GET, changes
   with a POST of a flat JSON object — token arrays and nested trees are rejected. `show ip nat` is a
@@ -132,6 +134,12 @@ targets the wired address `.125`; the Mac's Wi-Fi is `.81` and nothing points at
   *Input/output error (5)* — the retry a couple of seconds later passes. Until the next login
   `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.morr.relay.plist` loads the agent beside a
   running relay.
+- **The live view measures the uplinks beside sing-box**, each on the traffic it carries: direct on Runet only,
+  socks on the foreign internet — the owner's rule; one host through both links is not the test. The pipe to the
+  VPS (ssh streaming urandom, counted from the first byte) says where a slow tunnel is cut: the pipe slow too —
+  RKN on the road to the VPS; the pipe whole — the VPS's own way to the host, or ssh. The speed round runs at the
+  start and then every half an hour (the owner's cadence) and waits while the devices carry traffic; the tick never
+  waits for it — the frame shows the last numbers.
 
 ## Where things live
 
@@ -145,5 +153,6 @@ its README (the system proxy of macOS towards the entrance, what stays in the ma
 not the interpreter), `Library/LaunchAgents/com.morr.ssh-tunnel.plist` (the ssh SOCKS tunnel, the chain's exit)
 with `Library/ssh-tunnel.app` (same reason: the name `ssh-tunnel`, where the bare command read `ssh`),
 `~/Library/Caches/relay/` (rendered config, pid, rule-set cache, served profiles, `ui.json` — the devices
-the live view had folded, kept by name between runs), `~/Library/Logs/relay/sing-box.log`. The completion `_relay` sits beside `_pi-bolt` under
+the live view had folded, kept by name between runs, and its sort; `uplinks.json` — the last speed round of the uplinks and
+the tunnel's exit, shown by the next view and by `relay conns`), `~/Library/Logs/relay/sing-box.log`. The completion `_relay` sits beside `_pi-bolt` under
 `dotfiles/.oh-my-zsh/custom/completions/`.

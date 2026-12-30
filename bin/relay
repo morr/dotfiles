@@ -4,9 +4,12 @@
 `caffeinate` exactly as long as it runs. The Mac's own traffic enters the same relay through a loopback
 `mixed` entrance (RELAY_MIXED_PORT, the system proxy of macOS) and meets the same rules as the phones.
 
-  relay                       the live view, a full screen like htop: speed graph, active devices, and the
-                              connections as a tree — a device over the places it talks to, connections to one address
-                              on one line (`m` apart); q quits. On a pipe: one frame
+  relay                       the live view, a full screen like htop: uplinks (does the internet work through
+                              direct — Runet — and through socks — the foreign internet; does RKN cut them: a speed
+                              round at the start and then every half an hour), speed graph, active
+                              devices, and the connections as a tree — a device over the places it talks to,
+                              connections to one address on one line; the keys sit in the bottom line,
+                              q quits. On a pipe: one frame
   relay conns                 one frame of the live view as plain text
   relay init                  create secrets/relay.env with fresh keys (keeps an existing file)
   relay check                 render the server config and run `sing-box check`
@@ -33,12 +36,14 @@
 Files: dotfiles/sing-box/relay.json.tmpl (committed), dotfiles/secrets/relay.env (keys, git-ignored);
 runtime in ~/Library/Caches/relay (rendered config, pid, rule-set cache); log ~/Library/Logs/relay/sing-box.log.
 """
+import curses
 import hashlib
 import http.cookiejar
 import ipaddress
 import json
 import os
 import re
+import select
 import shutil
 import signal
 import socket
@@ -65,12 +70,23 @@ PID_FILE = RUNTIME / "relay.pid"
 GEO_CACHE = RUNTIME / "geo.json"
 GEO_TTL = 7 * 24 * 3600
 SERVE_DIR = RUNTIME / "serve"            # profiles offered over HTTP on the LAN (relay qr)
-UI_STATE = RUNTIME / "ui.json"          # what the live view remembers between runs: the devices folded
+UI_STATE = RUNTIME / "ui.json"          # what the live view remembers between runs: the devices folded, the sort
 SERVE_PID = RUNTIME / "serve.pid"
 SERVE_ADDR = RUNTIME / "serve.addr"
 SERVE_PORT = RUNTIME / "serve.port"
 SERVE_TTL = 30 * 60
-
+UPLINK_STATE = RUNTIME / "uplinks.json"   # the live view's uplink probes between runs: the last speed round, the exit seen through the tunnel
+HEALTH_DIRECT = "https://ya.ru/"                        # direct is tried on Runet only — the traffic it carries
+HEALTH_SOCKS = "https://www.gstatic.com/generate_204"   # socks is tried on the foreign internet
+SPEED_DIRECT = "https://mirror.yandex.ru/ubuntu/ls-lR.gz"      # a .ru file whose name does not change
+SPEED_SOCKS = "https://fsn1-speed.hetzner.com/100MB.bin"     # a hosting provider abroad — RKN's usual target
+PROBE_BYTES, PROBE_SECONDS = 8 * 1024 * 1024, 5    # a speed probe stops at the first of the two: a cut link shows in the bytes that did come
+PROBE_EVERY, ROUND_EVERY = 1, 30 * 60      # the health probes — every tick, so the ping is live; the speed round — the first one when the view opens
+BUSY_BPS = 500 * 1000                      # the relay carrying more than this, a round waits: it would compete with the devices and read low
+WHOLE_BPS = 1024 * 1024                    # under this a link is not whole, whatever the others say
+CUT_TIMES = 10                             # the tunnel this many times under the line of the same round is cut
+PING_MS = {"direct": (50, 150), "socks": (300, 500)}   # the ping's colour: green under the first, yellow under the second, red from it
+KEYS_FOOTER = "↑↓ select   space fold   s sort   ⌘↑/⌘↓ top/bottom   q quit"
 DEFAULTS = {
     "RELAY_PORT": "2443",                # LAN port on this Mac; Keenetic forwards WAN 443 here (puma-dev holds 443)
     "RELAY_PUBLIC_PORT": "443",
@@ -80,6 +96,7 @@ DEFAULTS = {
     "RELAY_API_PORT": "2445",       # clash API on loopback: the live connections and their counters for `relay`
     "RELAY_MIXED_PORT": "1080",    # HTTP + SOCKS on loopback: this Mac's own traffic, the system proxy of macOS
     "RELAY_ALLOW": "AS31133 Beeline VimpelCom ВымпелКом",   # operator markers; country must be RU as well
+    "RELAY_VPS": "ms",      # the ssh alias of the VPS: the live view's speed round streams urandom from it — the tunnel's own pipe
 }
 SECRETS = ("RELAY_REALITY_PRIVATE_KEY", "RELAY_REALITY_PUBLIC_KEY", "RELAY_SHORT_ID")
 DEVICE_NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")     # `iphone-andrey` ↔ RELAY_UUID_IPHONE_ANDREY
@@ -1080,7 +1097,9 @@ def cmd_geo(ips):
 # The view joins the two and diffs the counters from tick to tick for the speeds.
 
 BLOCKS = "▁▂▃▄▅▆▇█"
+CLIPPED = "▔"                                          # a tick above the graph's scale: a thin line at the top
 SPEED_WINDOW = 120                                     # ticks kept for the sparkline
+TICK = 1.0                                             # seconds between the polls of the clash API
 SORTS = ("device", "bytes", "speed", "destination")
 
 
@@ -1122,15 +1141,35 @@ def avg(hist):
     return f"avg {human(sum(hist) / len(hist))}/s" if hist else ""
 
 
+def human_time(ms):
+    """a latency for the `via` column: `33 ms`, `1.9 s`"""
+    return f"{ms / 1000:.1f} s" if ms >= 1000 else f"{ms} ms"
+
+
+def ping_colour(via, ms):
+    green, yellow = PING_MS[via]
+    return "tunnel" if ms < green else "direct" if ms < yellow else "warn"
+
+
+def stats(hist):
+    """`peak 12.3 MB/s · avg 1.2 MB/s` — the sparkline's numbers, right after it"""
+    return f" {peak(hist)} · {avg(hist)}" if hist else ""
+
+
 def spark(values, width):
-    """one block per tick, the newest at the right, the tallest at full height"""
+    """one block per tick on a graph that starts right after its label and holds its whole width from the first
+    tick — the places not ticked yet stay empty on the right, so the numbers after the graph stand still. The
+    scale is the 95th percentile, not the peak: one burst must not flatten the rest to zero — a tick above the
+    scale is a thin line at the top, a zero a thin line at the bottom; the newest at the right of the data"""
     values = list(values)[-width:] if width > 0 else []
+    pad = " " * max(0, width - len(values))
     if not values:
-        return ""
-    peak = max(values)
-    if peak <= 0:
-        return BLOCKS[0] * len(values)
-    return "".join(BLOCKS[min(7, int(v * 8 / peak))] for v in values)
+        return pad
+    ordered = sorted(values)
+    scale = ordered[int(0.95 * (len(ordered) - 1))]
+    if scale <= 0:
+        return BLOCKS[0] * len(values) + pad
+    return "".join(CLIPPED if v > scale else BLOCKS[min(7, int(v * 8 / scale))] for v in values) + pad
 
 
 def api_get(path, env, timeout=3):
@@ -1147,7 +1186,137 @@ def relay_info(env):
         return "not running"
     etime = subprocess.run(["ps", "-o", "etime=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
     return (f"running · pid {pid} · up {etime} · :{env['RELAY_PORT']} → socks {env['RELAY_SOCKS_PORT']}"
-            f" · this Mac {env['RELAY_MIXED_PORT']}")
+            f" · system proxy {env['RELAY_MIXED_PORT']}")
+
+
+def probe_health(via, env):
+    """does the internet work through an uplink: one tiny request and the time to its first byte, or the reason
+    there is no answer. Each link is tried on the traffic it carries — direct on Runet, socks on the foreign
+    internet — and never through the other: direct goes with `--noproxy`, socks names the tunnel's own port"""
+    if via == "socks":
+        args = ["--proxy", f"socks5h://127.0.0.1:{env['RELAY_SOCKS_PORT']}", HEALTH_SOCKS]
+        why = {7: "the tunnel's port is closed", 28: "no answer in 6 s"}
+    else:
+        args = ["--noproxy", "*", HEALTH_DIRECT]
+        why = {6: "ya.ru does not resolve", 7: "no connection", 28: "no answer in 6 s"}
+    r = subprocess.run(["curl", "-sS", "--max-time", "6", "-o", "/dev/null", "-w", "%{time_starttransfer}", *args],
+                       capture_output=True, text=True)
+    if r.returncode == 0:
+        return {"ok": True, "ms": int(float(r.stdout.strip() or 0) * 1000), "err": None, "t": time.time()}
+    return {"ok": False, "ms": None, "err": why.get(r.returncode, f"curl {r.returncode}"), "t": time.time()}
+
+
+def probe_speed(via, env):
+    """a short download through an uplink — bytes per second over the transfer itself, None with the reason when
+    nothing came. It stops at PROBE_BYTES or PROBE_SECONDS, whichever first: a cut link shows in the bytes that
+    did come, so a timeout is a result too"""
+    if via == "socks":
+        args = ["--proxy", f"socks5h://127.0.0.1:{env['RELAY_SOCKS_PORT']}", SPEED_SOCKS]
+    else:
+        args = ["--noproxy", "*", SPEED_DIRECT]
+    r = subprocess.run(["curl", "-sSL", "-r", f"0-{PROBE_BYTES - 1}", "--max-time", str(PROBE_SECONDS), "-o", "/dev/null",
+                        "-w", "%{http_code} %{size_download} %{time_starttransfer} %{time_total}", *args], capture_output=True, text=True)
+    try:
+        code, size, ttfb, total = r.stdout.split()
+        size, took = int(size), float(total) - float(ttfb)        # from the first byte, as the pipe probe counts
+    except ValueError:
+        return {"bps": None, "err": f"curl {r.returncode}"}
+    if size == 0 or took <= 0:
+        return {"bps": None, "err": "no answer" if code == "000" else f"http {code}"}
+    return {"bps": size / took, "err": None}
+
+
+def probe_pipe(env):
+    """the pipe to the VPS itself: ssh streams urandom from it, and the speed counts from the first byte, so
+    the handshake is not in it — this Mac's leg of the tunnel, apart from socks and the VPS's own way on. It
+    says where a slow tunnel is cut: the pipe slow too — RKN on the road to the VPS"""
+    host = env.get("RELAY_VPS", DEFAULTS["RELAY_VPS"])
+    try:
+        p = subprocess.Popen(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, f"head -c {PROBE_BYTES} /dev/urandom"],
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError as e:
+        return {"bps": None, "err": str(e)[:40]}
+    first, n = None, 0
+    try:
+        deadline = time.time() + 8 + PROBE_SECONDS
+        while time.time() < deadline:
+            if not select.select([p.stdout], [], [], 1)[0]:
+                continue
+            chunk = os.read(p.stdout.fileno(), 65536)
+            if not chunk:
+                break
+            first = first or time.time()
+            n += len(chunk)
+            if n >= PROBE_BYTES or time.time() - first > PROBE_SECONDS:
+                break
+    finally:
+        p.kill()
+        p.wait()
+    if not n:
+        return {"bps": None, "err": "no answer from the VPS"}
+    return {"bps": n / max(0.001, time.time() - first), "err": None}
+
+
+def probe_exit(env):
+    """the address the internet sees through the tunnel — the VPS; a change is worth a line"""
+    r = subprocess.run(["curl", "-sS", "--max-time", "8", "--proxy", f"socks5h://127.0.0.1:{env['RELAY_SOCKS_PORT']}",
+                        "https://api.ipify.org"], capture_output=True, text=True)
+    ip = r.stdout.strip()
+    return ip if r.returncode == 0 and re.fullmatch(r"[\d.:a-fA-F]+", ip) else None
+
+
+def probe_round(env):
+    """one speed round, its parts compared within it: Runet through direct, the foreign internet through the
+    tunnel, the VPS itself over ssh"""
+    return {"t": time.time(), "direct": probe_speed("direct", env), "socks": probe_speed("socks", env),
+            "pipe": probe_pipe(env), "exit": probe_exit(env)}
+
+
+def uplink_lines(up, now):
+    """the two uplinks as the view shows them, one entry each: the line — name · target · latency · speed — and
+    a mark that is empty while all is well and names the failure otherwise, with lines of reason under it.
+    A ping is shown from the cache too; a failure only from the last minute. direct is slow when runet comes under WHOLE_BPS — the line itself, RKN
+    does not cut runet; socks is cut when it comes under WHOLE_BPS or CUT_TIMES under the line of the same
+    round, and the pipe says where: slow too — RKN on the road to the VPS; whole — the VPS's own way on"""
+    r, out = up["round"], {}
+    for via in ("direct", "socks"):
+        h = up["health"][via]                     # a ping is shown from wherever it came, the cache included
+        e = {"parts": [(None, f"{via} · {'runet' if via == 'direct' else 'internet'}")], "mark": "", "warn": False, "reasons": []}
+        speed, ping = "", None                               # then · ping · speed
+        if r is not None:
+            s, home, pipe = r[via]["bps"], r["direct"]["bps"], r["pipe"]["bps"]
+
+            def cut(v):
+                return v is None or v < WHOLE_BPS or (home is not None and home >= WHOLE_BPS and v < home / CUT_TIMES)
+
+            speed = f"{human(s)}/s" if s is not None else r[via]["err"]        # socks: the speed on to the internet, the pipe behind it stays for the reason
+            if via == "direct":
+                if s is not None and s < WHOLE_BPS:
+                    e["mark"] = "⚠ slow"
+                    e["reasons"].append(f"runet comes at {human(s)}/s — under {human(WHOLE_BPS)}/s: the line itself; RKN does not cut runet")
+            elif s is not None and cut(s):
+                e["mark"] = "⚠ cut"
+                e["reasons"].append(f"the way to the VPS is whole ({human(pipe)}/s): the VPS's own way on to the host is the slow leg"
+                                     if pipe is not None and not cut(pipe) else
+                                     (f"the way to the VPS is slow too ({human(pipe)}/s) — RKN on the road to the VPS" if pipe is not None
+                                      else f"the VPS does not answer over ssh ({r['pipe']['err']}) — the road to it is cut"))
+        if h is not None:
+            if not h["ok"] and now - h["t"] < 60:   # a failure is believed for a minute only
+                e["mark"], speed = "⚠ down", h["err"]
+            elif h["ok"]:
+                if h["ms"] is not None:
+                    ping = h["ms"]
+                if not r:
+                    speed = "measuring…"
+        if ping is not None:                        # the ping in its colour, the speed after it
+            e["parts"] += [(None, " · "), (ping_colour(via, ping), human_time(ping))]
+        if speed:
+            e["parts"] += [(None, " · "), (None, speed)]
+        e["warn"] = e["mark"].startswith("⚠")
+        out[via] = e
+    if r is not None and r.get("exit_note"):
+        out["socks"]["reasons"].append(r["exit_note"])
+    return out
 
 
 class LogTail:
@@ -1239,30 +1408,100 @@ class Watch:
         self.totals = (0, 0)
         self.prev, self.prev_total, self.last_tick = {}, None, None
         self.error = None
-        self.fold, self.hide_direct, self.each, self.sort, self.sel, self.first = set(), False, False, 0, 0, 0
-        self.fold = self.load_fold()
+        self.fold, self.sort, self.sel, self.first = set(), 0, None, 0   # sel None: no row highlighted until ↓
+        self.fold, self.sort = self.load_ui()
         self.sel_lines, self.band_lines = set(), set()      # the selected row; the device rows, drawn on their own band
-        self.interval = 1.0
         self.home_host, self.geo_note = {}, {}
         self.sources_done = False
         self._stop = threading.Event()
+        self.up = self.load_uplinks()              # the uplink probes: health every PROBE_EVERY, the speed round every ROUND_EVERY
+        self.alert_lines = set()                   # the uplink lines that failed a check — a red band
 
-    def load_fold(self):
-        """the devices folded last time, by name; a renamed or unknown one is dropped — the `…` group too"""
+    def load_uplinks(self):
+        """the last speed round, the last pings and the exit seen through the tunnel, from the previous run: the
+        view opens with them instead of blank — and `relay conns` has something to print without probing"""
         try:
-            known = set(self.names.values())
-            return {d for d in json.loads(UI_STATE.read_text())["fold"] if d in known}
+            d = json.loads(UPLINK_STATE.read_text())
+            health = d.get("health") or {}
+
+            def entry(h):
+                return h if isinstance(h, dict) and {"ok", "ms", "t"} <= h.keys() else None
+            return {"health": {via: entry(health.get(via)) for via in ("direct", "socks")}, "round": d["round"], "exit": d.get("exit")}
         except (OSError, ValueError, KeyError, TypeError):
-            return set()
+            return {"health": {"direct": None, "socks": None}, "round": None, "exit": None}
 
-    def save_fold(self):
+    def save_uplinks(self):
+        """only the pings that answered are kept: a dead link of the previous run must not flash at the start of the next"""
         try:
-            UI_STATE.write_text(json.dumps({"fold": sorted(self.fold)}) + "\n")
+            health = {via: h for via, h in self.up["health"].items() if h and h["ok"]}
+            UPLINK_STATE.write_text(json.dumps({"round": self.up["round"], "exit": self.up["exit"], "health": health}) + "\n")
         except OSError:
-            pass                                     # the view goes on; the next run starts unfolded
+            pass                                   # the view goes on; the next run measures afresh
+
+    def busy(self):
+        """the relay carries traffic — a speed round now would compete with the devices and read low"""
+        return any(d + u > BUSY_BPS for d, u in list(self.hist)[-5:])
+
+    def _health_loop(self):
+        saved = 0.0
+        while True:
+            started = time.time()
+            for via in ("direct", "socks"):
+                try:
+                    self.up["health"][via] = probe_health(via, self.env)
+                except Exception as e:            # curl missing or the like: the uplink's state, never the view's end
+                    self.up["health"][via] = {"ok": False, "ms": None, "err": str(e)[:40], "t": time.time()}
+            if started - saved >= 10:              # the next run's first frame takes its ping from here
+                self.save_uplinks()
+                saved = started
+            if self._stop.wait(max(0.0, PROBE_EVERY - (time.time() - started))):
+                return
+
+    def _round_loop(self):
+        """a speed round when the view opens, then every ROUND_EVERY; a round waits while the relay is busy,
+        but no longer than a minute"""
+        due, waited = time.time() + 2, 0           # the first ticks first, so that `busy` has something to read
+        while True:
+            if self._stop.wait(1):
+                return
+            now = time.time()
+            if now < due:
+                continue
+            elif self.busy() and waited < 60:
+                waited += 1
+                continue
+            try:
+                rnd = self.up["round"] = probe_round(self.env)
+                if rnd["exit"]:
+                    if self.up["exit"] and self.up["exit"] != rnd["exit"]:
+                        rnd["exit_note"] = f"the tunnel's exit changed: {self.up['exit']} → {rnd['exit']}"
+                    self.up["exit"] = rnd["exit"]
+                self.save_uplinks()
+            except Exception:
+                pass
+            due, waited = now + ROUND_EVERY, 0
+
+    def load_ui(self):
+        """what the view remembered last time: the devices folded, by name — a renamed or unknown one is dropped,
+        the `…` group too — and the sort"""
+        try:
+            d = json.loads(UI_STATE.read_text())
+            known = set(self.names.values())
+            sort = d.get("sort", 0)                    # a file from before the sort was kept has none
+            return {x for x in d["fold"] if x in known}, sort if isinstance(sort, int) and 0 <= sort < len(SORTS) else 0
+        except (OSError, ValueError, KeyError, TypeError):
+            return set(), 0
+
+    def save_ui(self):
+        try:
+            UI_STATE.write_text(json.dumps({"fold": sorted(self.fold), "sort": self.sort}) + "\n")
+        except OSError:
+            pass                                     # the view goes on; the next run starts as it was
 
     def start(self):
         threading.Thread(target=self._sources_loop, daemon=True).start()
+        threading.Thread(target=self._health_loop, daemon=True).start()
+        threading.Thread(target=self._round_loop, daemon=True).start()
 
     def stop(self):
         self._stop.set()
@@ -1276,7 +1515,7 @@ class Watch:
         self.error = None
         self.users.feed(self.tail.read())
         now = time.time()
-        dt = max(0.2, now - self.last_tick) if self.last_tick else self.interval
+        dt = max(0.2, now - self.last_tick) if self.last_tick else TICK
         self.last_tick = now
         down_t, up_t = int(snap.get("downloadTotal", 0)), int(snap.get("uploadTotal", 0))
         if self.prev_total is not None:
@@ -1308,28 +1547,24 @@ class Watch:
     def groups(self):
         """the tree before folding: device → its destinations, both in the order of the current sort. Connections
         to one destination from one device are one line — an app opens several to the same host, and a list that
-        repeats the host reads as a bug; their bytes and speeds are added, the newest one's time is shown. `each`
-        keeps them apart"""
+        repeats the host reads as a bug; their bytes and speeds are added, the newest one's time is shown"""
         g = {}
         for c in self.conns.values():
-            if self.hide_direct and c["via"] == "direct":
-                continue
             g.setdefault(c["dev"], []).append(c)
-        if not self.each:
-            for dev, lst in g.items():
-                merged = {}
-                for c in lst:
-                    k = (c["host"], c["ip"], c["port"], c["via"])
-                    m = merged.get(k)
-                    if m is None:
-                        merged[k] = dict(c)
-                    else:
-                        m["down"] += c["down"]
-                        m["up"] += c["up"]
-                        m["start"] = max(m["start"], c["start"])
-                        m["ids"] += c["ids"]
-                        m["count"] += 1
-                g[dev] = list(merged.values())
+        for dev, lst in g.items():
+            merged = {}
+            for c in lst:
+                k = (c["host"], c["ip"], c["port"], c["via"])
+                m = merged.get(k)
+                if m is None:
+                    merged[k] = dict(c)
+                else:
+                    m["down"] += c["down"]
+                    m["up"] += c["up"]
+                    m["start"] = max(m["start"], c["start"])
+                    m["ids"] += c["ids"]
+                    m["count"] += 1
+            g[dev] = list(merged.values())
         for lst in g.values():
             if self.sort == 1:
                 lst.sort(key=lambda c: -c["down"])
@@ -1403,9 +1638,10 @@ class Watch:
             self.sources_done = True
 
     def frame(self, w, h, info=""):
-        """The screen as lines of (style, text) — concatenated, plain text: summary, speed, users, the tree.
-        Every block is laid out on one column grid, so the numbers stand in the same columns from the speed
-        lines down to the leaves; a narrow terminal keeps the first numeric column only."""
+        """The screen as lines of (style, text) — concatenated, plain text: summary, uplinks, speed, users, the
+        tree. Every block is laid out on one column grid, so the numbers stand in the same columns from the
+        speed lines down to the leaves, one short of the terminal's edge — a written last position would wrap;
+        a narrow terminal keeps the first numeric column only."""
         out = []
 
         def line(*segs):
@@ -1413,33 +1649,51 @@ class Watch:
 
         if w >= 130:
             # the rate columns are 16: `peak 999.9 MB/s` with its leading space is the widest value they hold
-            cols = {"label": 6, "name": 24, "text": w - 106, "via": 10, "n1": 12, "n2": 12, "n3": 16, "n4": 16, "age": 10}
+            cols = {"label": 8, "name": 24, "text": w - 109, "via": 10, "n1": 12, "n2": 12, "n3": 16, "n4": 16, "age": 10}
         else:
-            cols = {"label": 6, "name": 24, "text": max(12, w - 64), "via": 10, "n1": 14, "n2": 0, "n3": 0, "n4": 0, "age": 10}
+            cols = {"label": 8, "name": 24, "text": max(12, w - 67), "via": 10, "n1": 14, "n2": 0, "n3": 0, "n4": 0, "age": 10}
+        cols["span"] = cols["name"] + cols["text"]   # a connection's destination: over the name and text columns, under the tree glyph
         keys = ("label", "name", "text", "via", "n1", "n2", "n3", "n4", "age")
 
-        def row(label, name, text, via, nums, age="", style=None, fill=False):
+        def row(label, name, text, via, nums, age="", style=None, span=False, fill=False):
             """one line of the grid: text cells cut to their column and never filling its last position, numbers
-            right-aligned behind a space — so two columns always have a space between them; fill pads the line
-            to the full width — the header bar's background reaches the edge"""
+            right-aligned behind a space — so two columns always have a space between them. span lays `name` over
+            the name and text columns as one cell — a string, or styled pieces, an uplink's line; fill pads the line
+            to the full width — an alert's band reaches the edge"""
             style = style or {}
             nums = list(nums) + [""] * (4 - len(nums))
-            cells = [("label", label), ("value", name), ("value", text), ("tunnel", via), ("down", nums[0]), ("up", nums[1]),
-                     ("down", nums[2]), ("up", nums[3]), ("dim", age)]
-            segs = []
-            for key, (default, s) in zip(keys, cells):
+            cells = [("label", ("label", label)), ("name", ("value", name)), ("text", ("value", text)), ("via", ("tunnel", via)),
+                     ("n1", ("down", nums[0])), ("n2", ("up", nums[1])), ("n3", ("down", nums[2])), ("n4", ("up", nums[3])),
+                     ("age", ("dim", age))]
+            over, segs = [], []
+            if span:
+                parts = name if isinstance(name, list) else [(None, name)]
+                total, width = "".join(t for _, t in parts), cols["span"]
+                if len(total) > width - 1:
+                    total = total[:width - 2] + "…" if width > 2 else total[:width - 1]
+                total = total.ljust(width)
+                pos = 0
+                for st, t in parts:
+                    over.append((st or style.get("span", "value"), total[pos:pos + len(t)]))
+                    pos += len(t)
+                if over:
+                    st, last = over[-1]
+                    over[-1] = (st, last + total[pos:])   # the padding goes with the last piece
+                cells = cells[:1] + cells[3:]
+            for key, (default, s) in cells:
                 width = cols[key]
                 if not width:
                     continue
                 s = s or ""
-                if key in ("label", "name", "text", "via"):
+                if key in ("label", "name", "text", "via", "span"):
                     if len(s) > width - 1:                 # the last position stays a space: the gap to the next column
-                        s = s[:width - 2] + "…" if key == "text" and width > 2 else s[:width - 1]   # a cut address says so
+                        s = s[:width - 2] + "…" if key in ("text", "span") and width > 2 else s[:width - 1]   # a cut address says so
                     s = s[:width].ljust(width)
                 else:
                     s = (" " + s if len(s) < width else s).rjust(width)   # an empty number still holds its column,
                     # and a value that fills it drops its margin rather than pushing the next column
                 segs.append((style.get(key, default), s))
+            segs[1:1] = over
             if fill and segs:
                 style_, last = segs[-1]
                 segs[-1] = (style_, last + " " * max(0, w - sum(len(t) for _, t in segs)))
@@ -1452,18 +1706,32 @@ class Watch:
             line(("warn", self.error), ("dim", "  — is the relay up? relay up"))
         line()                                                   # the header stands apart from the grid
 
-        # speed: a sparkline per direction in the text column, the numbers in theirs — the totals and the
-        # rate of this tick, then under them the peak and the average over the window
+        # uplinks: does the internet work through each, does RKN cut it — direct over socks, a failed check on a
+        # red band with its reasons in lines under it
+        self.alert_lines = set()
+        up = uplink_lines(self.up, now)
+        for i, via in enumerate(("direct", "socks")):
+            u = up[via]
+            row("UPLINKS" if i == 0 else "", u["parts"], "", u["mark"], [], "",
+                style={"via": "warn"}, span=True, fill=u["warn"])
+            if u["warn"]:
+                self.alert_lines.add(len(out) - 1)
+            for reason in u["reasons"]:
+                line(("warn", " " * 10 + reason))
+        line()
+
+        # speed: a sparkline per direction in the text column, the peak and the average of the window right
+        # after it, the totals and the rate of this tick in the numeric columns
         hist_d, hist_u = [x[0] for x in self.hist], [x[1] for x in self.hist]
         down, up = self.hist[-1] if self.hist else (0.0, 0.0)
-        graph = cols["text"] - 1
-        row("SPEED ", "↓ download", spark(hist_d, graph), "",
-            [amt("↓", self.totals[0]), amt("↑", self.totals[1]), rate("↓", down), rate("↑", up)], style={"name": "down", "text": "down"})
+        graph = cols["span"] - 11 - (32 if wide else 1)   # the graph starts a space after its label, 11 wide; the peak and the average follow it in the same cell
+        row("SPEED ", f"{'↓ download':<11}{spark(hist_d, graph) + (stats(hist_d) if wide else '')}", "",
+            "", [amt("↓", self.totals[0]), amt("↑", self.totals[1]), rate("↓", down), rate("↑", up)], style={"span": "down"}, span=True)
         if wide:
-            row("", "↑ upload", spark(hist_u, graph), "", ["", "", peak(hist_d), peak(hist_u)], style={"name": "up", "text": "up"})
-            row("", "", "", "", ["", "", avg(hist_d), avg(hist_u)])
+            row("", f"{'↑ upload':<11}{spark(hist_u, graph) + stats(hist_u)}", "", "", [], style={"span": "up"}, span=True)
         else:
-            row("", "↑ upload", spark(hist_u, graph), "", [rate("↑", up)], style={"name": "up", "text": "up"})
+            row("", f"{'↑ upload':<11}{spark(hist_u, graph)}", "", "", [rate("↑", up)], style={"span": "up"}, span=True)
+        line()                                                   # the speed stands apart from the devices
 
         groups = self.groups()
         for i, (dev, lst) in enumerate(groups[:8]):
@@ -1475,20 +1743,18 @@ class Watch:
 
         line()
         n = sum(c["count"] for _, lst in groups for c in lst)
-        line(("label", "CONNECTIONS "), ("value", str(n)),
-             ("dim", f" · ↓ {human(sum(c['down'] for lst in (l for _, l in groups) for c in lst))} · by {SORTS[self.sort]}"
-                     + (" · each connection" if self.each else "") + (" · direct hidden" if self.hide_direct else "") + f" · every {self.interval:.0f}s"))
-        bar = {k: "bar" for k in keys}                                   # the columns' names, as htop's header bar
+        line(("label", "CONNECTIONS "), ("value", str(n)), ("dim", f" · by {SORTS[self.sort]}"))
+        bar = {k: "bar" for k in keys}                                   # the columns' names, as htop's header — no band behind them
         nums = ["↓ total", "↑ total", "↓ rate", "↑ rate"] if wide else ["↓"]
-        row("", "device / time", "source / destination" if wide else "destination", "via/conns" if wide else "via", nums, "age", style=bar, fill=True)
+        row("", "device", "source / destination" if wide else "destination", "via/conns" if wide else "via", nums, "age", style=bar)
 
         rows = self.rows()
         avail = max(0, h - len(out))
-        sel = min(self.sel, len(rows) - 1) if rows else 0
+        sel = min(self.sel, len(rows) - 1) if rows and self.sel is not None else None   # None: no row highlighted
         self.first = max(0, min(self.first, max(0, len(rows) - avail)))
-        if sel < self.first:
+        if sel is not None and sel < self.first:
             self.first = sel
-        if sel >= self.first + avail:
+        if sel is not None and sel >= self.first + avail:
             self.first = sel - avail + 1
         shown = rows[self.first:self.first + avail]
         self.sel_lines, self.band_lines = set(), set()
@@ -1503,9 +1769,8 @@ class Watch:
                 nums = ([amt("↓", c["down"]), amt("↑", c["up"]), rate("↓", sp[0]), rate("↑", sp[1])] if wide
                         else [amt("↓", c["down"])])
                 dest = f"{c['host'] or c['ip']}:{c['port']}" + (f" ×{c['count']}" if c["count"] > 1 else "")
-                row("├─ " if i < count - 1 else "└─ ", time.strftime("%H:%M:%S", time.localtime(c["start"])),
-                dest, c["via"], nums, duration(now - c["start"]),
-                    style={"via": "direct" if c["via"] == "direct" else "tunnel"})
+                row("├─ " if i < count - 1 else "└─ ", dest, "", c["via"], nums, duration(now - c["start"]),
+                    style={"via": "direct" if c["via"] == "direct" else "tunnel"}, span=True)
             if k + self.first == sel:
                 self.sel_lines.add(len(out) - 1)
         return out
@@ -1525,14 +1790,15 @@ SELECTION = 146    # the selected row: a light lavender band with its text in th
 
 
 def _styles(curses):
-    """style → (attribute, attribute on a device row, attribute on the selected row): the Catppuccin Frappé
-    palette, by the nearest entries of the 256-colour palette — the terminal's own scheme may have painted
-    them already. A device row sits on a grey band to part it from its connections; the selected row takes a
-    light band and the base colour for its text — htop's cursor — instead of a reversal of its colours."""
+    """style → (attribute, attribute on a device row, attribute on the selected row, attribute on an alert): the
+    Catppuccin Frappé palette, by the nearest entries of the 256-colour palette — the terminal's own scheme may
+    have painted them already. A device row sits on a grey band to part it from its connections; the selected row
+    takes a light band and the base colour for its text — htop's cursor — instead of a reversal of its colours; a
+    failed uplink sits on a red band, its text in the base colour too"""
     if not curses.has_colors():
         plain = {"label": curses.A_BOLD, "device": curses.A_BOLD, "dim": curses.A_DIM, "value": 0, "down": 0, "up": 0,
                  "tunnel": 0, "direct": 0, "warn": curses.A_BOLD}
-        return {k: (v, v | curses.A_BOLD, v | curses.A_REVERSE) for k, v in plain.items()} | {"bar": (curses.A_REVERSE | curses.A_BOLD,) * 3}
+        return {k: (v, v | curses.A_BOLD, v | curses.A_REVERSE, v | curses.A_BOLD) for k, v in plain.items()} | {"bar": (curses.A_BOLD,) * 4}
     curses.start_color()
     curses.use_default_colors()
     pairs = {}
@@ -1545,13 +1811,13 @@ def _styles(curses):
     def style(name, *extra):
         e = extra[0] if extra else 0
         return (pair(FRAPPE[name], -1) | e, pair(FRAPPE[name], FRAPPE["surface"]) | e,
-                pair(FRAPPE["base"], SELECTION) | e)
+                pair(FRAPPE["base"], SELECTION) | e, pair(FRAPPE["base"], FRAPPE["red"]) | e)
 
     styles = {"label": style("lavender", curses.A_BOLD), "device": style("text", curses.A_BOLD), "value": style("text"),
               "dim": style("overlay"), "down": style("blue"), "up": style("peach"), "tunnel": style("green"),
               "direct": style("yellow"), "warn": style("red", curses.A_BOLD)}
-    bar = pair(FRAPPE["crust"], FRAPPE["green"]) | curses.A_BOLD
-    styles["bar"] = (bar,) * 3
+    bar = pair(FRAPPE["green"], -1) | curses.A_BOLD
+    styles["bar"] = (bar,) * 4
     return styles
 
 
@@ -1565,10 +1831,10 @@ def _draw(scr, view, env, styles):
             pass
         scr.refresh()
         return
-    for y, segs in enumerate(view.frame(w, h, relay_info(env))[:h]):
+    for y, segs in enumerate(view.frame(w, h - 1, relay_info(env))[:h - 1]):   # the last row is the keys
         x = 0
         sel = y in view.sel_lines
-        variant = 2 if sel else 1 if y in view.band_lines else 0
+        variant = 2 if sel else 1 if y in view.band_lines else 3 if y in view.alert_lines else 0
         limit = w - 1                                       # the last column left alone: a line written to the
         # very edge leaves the terminal ready to wrap, and the next line starts one row lower
         for style, text in segs:
@@ -1576,10 +1842,14 @@ def _draw(scr, view, env, styles):
                 text = text[:max(0, limit - x)]
             try:
                 if text:
-                    scr.addstr(y, x, text, styles.get(style, (0, 0, 0))[variant])
+                    scr.addstr(y, x, text, styles.get(style, (0,) * 4)[variant])
             except curses.error:
                 pass
             x += len(text)
+    try:
+        scr.addstr(h - 1, 0, KEYS_FOOTER[:w - 1], styles.get("bar", (0,) * 4)[0])
+    except curses.error:
+        pass
     scr.refresh()
 
 
@@ -1590,38 +1860,64 @@ def _watch_loop(scr, view, env):
         curses.curs_set(0)
     except curses.error:
         pass
+    try:
+        # the wheel and the clicks come as mouse events, which the view ignores: without this a terminal turns the
+        # wheel into ↑/↓ and the highlight slides with a swipe of the trackpad. Selection with the mouse then
+        # needs Option held, the way terminals bypass an application's mouse
+        curses.mousemask(curses.ALL_MOUSE_EVENTS)
+    except curses.error:
+        pass
     styles = _styles(curses)
     view.tick()
+
+    def key():
+        """the next key. A sequence after ESC is read whole: cmd+arrows come as `ESC [ 1 ; 9 A/B`, which curses
+        does not know; a bare ESC is the quit"""
+        k = scr.getch()
+        if k != 27:
+            return k
+        seq = ""
+        scr.timeout(50)                                # the rest of a sequence follows at once; a bare ESC is alone
+        try:
+            while len(seq) < 6:
+                c = scr.getch()
+                if c < 0:
+                    break
+                seq += chr(c)
+                if chr(c).isalpha():
+                    break
+        finally:
+            scr.timeout(max(200, int(TICK * 1000)))
+        m = re.fullmatch(r"\[1;(\d+)([AB])", seq)
+        if m and m.group(1) in ("9", "2"):            # 9 is cmd, 2 shift — for a terminal that cannot send cmd
+            return "top" if m.group(2) == "A" else "bottom"
+        return 27 if not seq else -1                  # another sequence: ignored, not a quit
+
     while True:
         _draw(scr, view, env, styles)
-        scr.timeout(max(200, int(view.interval * 1000)))
-        key = scr.getch()
-        if key == -1:
+        scr.timeout(max(200, int(TICK * 1000)))
+        k = key()
+        if k == -1:
             view.tick()
             continue
         rows = view.rows()
-        if key in (ord("q"), 27, 3):
+        if k in (ord("q"), 27, 3):
             return
-        elif key in (curses.KEY_UP, ord("k")):
-            view.sel = max(0, view.sel - 1)
-        elif key in (curses.KEY_DOWN, ord("j")):
-            view.sel = min(max(0, len(rows) - 1), view.sel + 1)
-        elif key in (ord(" "), 10, 13, ord("c"), curses.KEY_LEFT, curses.KEY_RIGHT):
-            if rows and 0 <= view.sel < len(rows):
+        elif k in (curses.KEY_UP, ord("k")):          # up from the first row — or with nothing selected: no selection
+            view.sel = None if view.sel is None or view.sel == 0 else view.sel - 1
+        elif k in (curses.KEY_DOWN, ord("j")):        # down appears the selection; down from the last row removes it
+            view.sel = 0 if view.sel is None else None if view.sel >= len(rows) - 1 else view.sel + 1
+        elif k in ("top", curses.KEY_SR):             # cmd+up: the first row (shift+up where the terminal cannot send cmd)
+            view.sel = 0 if rows else None
+        elif k in ("bottom", curses.KEY_SF):
+            view.sel = len(rows) - 1 if rows else None
+        elif k in (ord(" "), 10, 13, ord("c"), curses.KEY_LEFT, curses.KEY_RIGHT):
+            if view.sel is not None and view.sel < len(rows):
                 view.fold ^= {rows[view.sel][1]}
-                view.save_fold()
-        elif key == ord("d"):
-            view.hide_direct = not view.hide_direct
-        elif key == ord("m"):
-            view.each = not view.each
-        elif key == ord("s"):
+                view.save_ui()
+        elif k == ord("s"):
             view.sort = (view.sort + 1) % len(SORTS)
-        elif key in (ord("+"), ord("=")):
-            view.interval = min(5.0, view.interval + 1)
-        elif key == ord("-"):
-            view.interval = max(1.0, view.interval - 1)
-        elif key == ord("r"):
-            threading.Thread(target=view.resolve_sources, daemon=True).start()
+            view.save_ui()
 
 
 def cmd_conns():
