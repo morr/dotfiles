@@ -30,6 +30,7 @@ AREAS = [
     ("shell", ("dotfiles/.zshrc", "dotfiles/.zshenv", "dotfiles/.oh-my-zsh/")),
     ("keyboard layout helper", ("dotfiles/bin/keyboard-layout",)),
     ("gate scripts", ("dotfiles/bin/skill-gate", "dotfiles/bin/pi-setup-touch")),
+    ("relay", ("dotfiles/bin/relay", "dotfiles/sing-box/", "dotfiles/.agents/references/relay/")),
     ("package patch script", ("dotfiles/bin/pi-browser-node-host",)),
     ("launchers", ("bin/pi", ".local/bin/pi-bolt", ".local/bin/pi")),
     ("pi-bolt", (".pi-bolt/",)),

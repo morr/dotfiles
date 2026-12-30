@@ -11,6 +11,12 @@
 #   under agents/ is read by the model the same way SKILL.md is. Code in a skill (scripts,
 #   schemas) is not gated — it is written by the rules of its language.
 #
+# - The relay — bin/relay, sing-box/ and references/relay/ — is read and changed only after
+#   references/relay is read: its map says why it is shaped this way, what must stay true and where
+#   it bites, none of which the script and the runbook can say. The runbook sing-box/README.md stays
+#   free to read: it is the human's page, and it points at the map. pi-setup-touch.py names the area
+#   "relay"; unlike pi-setup, it is reached by the gate alone, through a path as much as a command.
+#
 # - The pi setup — a change aimed at where pi's configuration lives, through a symlink
 #   from ~ as much as by its path in dotfiles, or an install command — is made only
 #   after pi-setup is read. bin/pi-setup-touch.py says which paths and commands count.
@@ -32,9 +38,18 @@ session=$(printf '%s' "$input" | jq -r '.session_id // ""')
 tool=$(printf '%s' "$input" | jq -r '.tool_name // ""')
 path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_input.path // ""')
 command=$(printf '%s' "$input" | jq -r '.tool_input.command // .tool_input.code // ""')
+# a path read relative to the session's directory (the edit tools take absolute ones)
+case "$path" in
+  "") ;;
+  /*|~*) ;;
+  *) cwd=$(printf '%s' "$input" | jq -r '.cwd // ""'); path="${cwd:-$HOME/dotfiles}/$path" ;;
+ esac
 
 [ -z "$session" ] && exit 0
 [ -z "$path$command" ] && exit 0
+
+# the runbook is read freely; changing it is a change to the relay
+[ "$tool" = Read ] && case "$path" in */sing-box/README.md) exit 0 ;; esac
 
 here=$(cd "$(dirname "$0")" && pwd)
 refs="$HOME/.agents/references"
@@ -46,6 +61,8 @@ add() { case " $required " in *" $1 "*) ;; *) required="$required $1" ;; esac; }
 beside=""
 own=""
 
+# reading a document is free; writing one needs the references that govern it
+if [ "$tool" != Read ]; then
 case "$path" in
   "$refs"/agent-doc-writing/*|"$refs"/writing-for-agents/*|\
   "$HOME"/dotfiles/.agents/references/agent-doc-writing/*) exit 0 ;;
@@ -61,6 +78,7 @@ case "$path" in
     add agent-doc-writing; beside="SKILL-MECHANICS.md and SKILL-CONTENT.md beside it, for a skill"
     own=$(printf '%s' "$path" | sed -E 's#^(.*/skills/[^/]+)/.*#\1/SKILL.md#') ;;
 esac
+fi
 
 # codemode wraps the tools in JS: its code carries both shell strings and edit calls
 mode=path
@@ -72,11 +90,16 @@ esac
 
 areas=""
 case "$command$path" in
-  *.pi*|*pi\ *|*pi-bolt*|*dotfiles*|*bin/pi*|*wezterm*|*do_symlink*|*.zsh*|*oh-my-zsh*|*cargo*|*Brewfile*)
+  *.pi*|*pi\ *|*pi-bolt*|*dotfiles*|*bin/pi*|*wezterm*|*do_symlink*|*.zsh*|*oh-my-zsh*|*cargo*|*Brewfile*|*bin/relay*|*sing-box*|*references/relay*)
     areas=$(printf '%s' "$text" | python3 "$here/pi-setup-touch.py" "$mode" 2>/dev/null) ;;
 esac
-[ -n "$areas" ] && add pi-setup
-case "$areas" in *extensions*) add pi-extension-debug ;; esac
+for area in $areas; do
+  case "$area" in
+    relay) case "$path" in */references/relay/*) ;; *) add relay ;; esac ;;   # the map itself is the way in
+    extensions) add pi-setup; add pi-extension-debug ;;
+    *) add pi-setup ;;
+  esac
+done
 
 read_before() {
   local former
@@ -112,6 +135,9 @@ esac
 
 reason="Load the document first — it carries rules this session needs, and it is not loaded. Read $paths$own, then try again."
 case " $missing " in
+  *" relay "*)
+    reason="$reason The relay's files are read and changed through its map: what the change keeps true is written there."
+    ;;
   *" pi-setup "*)
     reason="$reason The change touches the pi setup: $(printf '%s' "$areas" | tr '\n' ',' | sed 's/,$//'). Once it is made, update pi-setup where it describes what you changed."
     ;;
