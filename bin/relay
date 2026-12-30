@@ -740,7 +740,7 @@ def src_label(ip):
     if ip == ROUTER:
         return "home"
     if ip == "127.0.0.1":
-        return "self-test"
+        return "this Mac (probe)"
     return ip
 
 
@@ -910,7 +910,11 @@ def public_note(ip, env):
 def stranger_label(c):
     """a connection without a user: a refused one is a stranger (⚠), one still shaking hands just unfinished"""
     src = c.get("real") or src_label(c["ip"])
-    return ("⚠ " if "error" in c else "… ") + src
+    if "error" not in c:
+        return "… " + src + " (handshake in progress)"
+    if c["ip"] == ROUTER:
+        return "⚠ home device (refused handshake)"
+    return "⚠ " + src
 
 
 def cmd_who(minutes=5):
