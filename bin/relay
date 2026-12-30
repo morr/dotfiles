@@ -12,6 +12,7 @@
   relay log [N]               last N lines of the relay log (default 50), source addresses annotated
   relay profile <device>        print the sing-box MT (iOS) client profile
   relay add <device>            new device (a fresh UUID in relay.env; a running relay is restarted)
+  relay remove <device>         forget the device (a running relay is restarted)
   relay rotate <device>        new UUID for the device (then `relay down && relay up`, new profile)
   relay geo IP...             cached geo lookup
 
@@ -285,8 +286,6 @@ def cmd_init():
         "RELAY_REALITY_PRIVATE_KEY": priv.group(1),
         "RELAY_REALITY_PUBLIC_KEY": pub.group(1),
         "RELAY_SHORT_ID": sing_box("generate", "rand", "--hex", "8").stdout.strip(),
-        "RELAY_UUID_IPHONE": sing_box("generate", "uuid").stdout.strip(),
-        "RELAY_UUID_IPAD": sing_box("generate", "uuid").stdout.strip(),
     }
     if not all(vals.values()):
         die("sing-box generate produced empty values:\n" + json.dumps(vals, indent=1))
@@ -295,7 +294,21 @@ def cmd_init():
     lines += [f"{k}={v}" for k, v in vals.items()]
     ENV_FILE.write_text("\n".join(lines) + "\n")
     os.chmod(ENV_FILE, 0o600)
-    say(f"written {ENV_FILE} (0600)")
+    say(f"written {ENV_FILE} (0600) — now add devices: relay add iphone-andrey")
+
+
+def cmd_remove(device):
+    key = device_key(device)
+    if not load_env().get(key):
+        die(f"no {key} in {ENV_FILE}")
+    lines = [l for l in ENV_FILE.read_text().splitlines() if not l.startswith(key + "=")]
+    ENV_FILE.write_text("\n".join(lines) + "\n")
+    say(f"{key} removed from {ENV_FILE}")
+    if running_pid():
+        cmd_down()
+        cmd_up()
+    else:
+        say("the relay is not running; it forgets the device at the next relay up")
 
 
 def cmd_rotate(device):
@@ -497,7 +510,7 @@ def cmd_selftest():
         path.write_text(json.dumps(cfg, indent=2))
         return path
 
-    good_cfg, bad_cfg = client_cfg("client-good.json", env["RELAY_UUID_IPHONE"], 1080), \
+    good_cfg, bad_cfg = client_cfg("client-good.json", devices(env)[0][1], 1080), \
         client_cfg("client-bad.json", "00000000-0000-0000-0000-000000000000", 1081)
 
     procs = []
@@ -651,7 +664,7 @@ def cmd_geo(ips):
 COMMANDS = {"init": lambda a: cmd_init(), "check": lambda a: cmd_check(), "up": lambda a: cmd_up(), "down": lambda a: cmd_down(),
             "status": lambda a: cmd_status(), "selftest": lambda a: cmd_selftest(), "hairpin": lambda a: cmd_hairpin(),
             "who": lambda a: cmd_who(), "log": lambda a: cmd_log(int(a[0]) if a else 50),
-            "profile": lambda a: cmd_profile(a[0] if a else ""), "add": lambda a: cmd_add(a[0] if a else ""),
+            "profile": lambda a: cmd_profile(a[0] if a else ""), "add": lambda a: cmd_add(a[0] if a else ""), "remove": lambda a: cmd_remove(a[0] if a else ""),
             "rotate": lambda a: cmd_rotate(a[0] if a else ""),
             "geo": lambda a: cmd_geo(a) if a else die("usage: relay geo IP...")}
 
