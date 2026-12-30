@@ -8,11 +8,13 @@
   relay selftest              own server + client instances on spare ports: exit IP, .ru and reddit
                               go direct, everything else through the tunnel, a bad UUID is logged with its source
   relay hairpin               from the LAN, reach the relay through the router's WAN address (what phones do at home)
-  relay who [N]               devices seen in the last N minutes (default 5), by name — the UUID says who it is;
-                              ⚠ marks attempts without a valid user, with their source address
-  relay log [N]               last N lines of the log (default 50), one line per connection: device, to, via
+  relay who [N]               devices seen in the last N minutes (default 5): by name, with the source address,
+                              geo and operator; a device at home shows as "home" until the router is asked
+  relay log [N]               last N lines of the log (default 50), one line per connection: device, from, to, via
   relay profile <device>        print the sing-box MT (iOS) client profile
   relay qr <device>             the same profile as an import QR code: served over HTTP on the LAN for 30 minutes
+  relay serve <device>          the same profile over HTTP on the LAN for 30 minutes, no QR: a profile already imported
+                                from a QR (type Remote) picks the change up from there
   relay qr stop                 stop that HTTP server earlier
   relay add <device>            new device (a fresh UUID in relay.env; a running relay is restarted)
   relay remove <device>         forget the device (a running relay is restarted)
@@ -421,15 +423,21 @@ def cmd_status():
 
 
 def client_profile(env, uuid, server, server_port):
+    # FakeIP: apps resolve names through the phone's sing-box and get placeholder addresses; at connect time
+    # the client swaps the placeholder back for the name, so the relay sees and routes by domain (the log too)
     return {
         "log": {"level": "warn"},
         "dns": {
-            "servers": [{"type": "https", "tag": "doh", "server": "1.1.1.1", "detour": "relay"}],
-            # IPv4 only: the home network has no IPv6, and a dead AAAA answer behind the relay looks like a working
-            # connection to the app. Empty NOERROR instead of a filtered lookup.
-            "rules": [{"query_type": ["AAAA", "HTTPS"], "action": "predefined", "rcode": "NOERROR",
-                       "answer": [], "ns": [], "extra": []}],
+            "servers": [{"type": "https", "tag": "doh", "server": "1.1.1.1", "detour": "relay"},
+                        {"type": "fakeip", "tag": "fakeip", "inet4_range": "198.18.0.0/15", "inet6_range": "fc00::/18"}],
+            "rules": [{"query_type": "A", "server": "fakeip"},
+                       # IPv4 only: the home network has no IPv6, and a dead AAAA answer behind the relay looks like a working
+                       # connection to the app. Empty NOERROR instead of a filtered lookup.
+                       {"query_type": ["AAAA", "HTTPS"], "action": "predefined", "rcode": "NOERROR",
+                        "answer": [], "ns": [], "extra": []}],
+            "final": "doh",
         },
+        "experimental": {"cache_file": {"enabled": True, "store_fakeip": True}},   # placeholders survive a restart
         "inbounds": [{
             "type": "tun", "tag": "tun",
             "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"], "mtu": 1500,
@@ -456,6 +464,7 @@ def client_profile(env, uuid, server, server_port):
                 {"network": "udp", "action": "reject"},                      # Vision carries TCP only
             ],
             "final": "relay",
+            "default_domain_resolver": "doh",     # required once fakeip is in play; the relay's address is an IP today
         },
     }
 
@@ -477,7 +486,11 @@ def build_profile(env, device):
 
 
 def cmd_profile(device):
-    print(json.dumps(build_profile(load_env(), device), indent=2, ensure_ascii=False))
+    profile = build_profile(load_env(), device)
+    pid, _, _ = serving()
+    if pid:                                   # a Remote-type profile imported from a QR refreshes from the LAN server
+        (SERVE_DIR / f"{device}.json").write_text(json.dumps(profile, indent=2, ensure_ascii=False) + "\n")
+    print(json.dumps(profile, indent=2, ensure_ascii=False))
 
 
 def lan_ip():
@@ -502,36 +515,61 @@ def serving():
     return (pid, addr, port) if "http.server" in cmd else (None, None, None)
 
 
-def cmd_qr(device):
-    if device == "stop":
-        pid, _, _ = serving()
-        if pid:
-            os.kill(pid, signal.SIGTERM)
-        for f in (SERVE_PID, SERVE_ADDR, SERVE_PORT):
-            f.unlink(missing_ok=True)
-        say("relay: LAN profile server " + ("stopped" if pid else "was not running"))
-        return
-    device_key(device)
-    profile = build_profile(load_env(), device)
+def serve_profile(device, env):
+    """Offer the device's profile over HTTP on the LAN → (url, pid, addr, port). The server outlives this call
+    by SERVE_TTL and is shared by all devices; a profile already imported as Remote (from a QR) refreshes from here."""
+    profile = build_profile(env, device)
     SERVE_DIR.mkdir(parents=True, exist_ok=True)
     os.chmod(SERVE_DIR, 0o700)
     (SERVE_DIR / f"{device}.json").write_text(json.dumps(profile, indent=2, ensure_ascii=False) + "\n")
     pid, ip, port = serving()
     if pid is None:
         ip = lan_ip()
-        port = 8188
+        # the port sticks across runs: profiles imported from a QR keep the URL they were given
+        try:
+            port = int(SERVE_PORT.read_text())
+        except (OSError, ValueError):
+            port = 8188
         while not port_free(port):
             port += 1
         out = open(RUNTIME / "serve.log", "ab")
         srv = subprocess.Popen([sys.executable, "-m", "http.server", str(port), "--bind", ip, "--directory", str(SERVE_DIR)],
                                stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
-        subprocess.Popen(["bash", "-c", f"sleep {SERVE_TTL}; kill {srv.pid} 2>/dev/null; rm -f {SERVE_PID} {SERVE_ADDR} {SERVE_PORT}"],
+        subprocess.Popen(["bash", "-c", f"sleep {SERVE_TTL}; kill {srv.pid} 2>/dev/null; rm -f {SERVE_PID} {SERVE_ADDR}"],
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         SERVE_PID.write_text(f"{srv.pid}\n")
         SERVE_ADDR.write_text(f"{ip}\n")
         SERVE_PORT.write_text(f"{port}\n")
         pid = srv.pid
-    link = f"sing-box://import-remote-profile?url={urllib.parse.quote(f'http://{ip}:{port}/{device}.json', safe='')}#{device}"
+    return f"http://{ip}:{port}/{device}.json", pid, ip, port
+
+
+def stop_serve():
+    pid, _, _ = serving()
+    if pid:
+        os.kill(pid, signal.SIGTERM)
+    for f in (SERVE_PID, SERVE_ADDR):
+        f.unlink(missing_ok=True)
+    say("relay: LAN profile server " + ("stopped" if pid else "was not running"))
+
+
+def cmd_serve(device):
+    if device == "stop":
+        stop_serve()
+        return
+    device_key(device)
+    url, pid, ip, port = serve_profile(device, load_env())
+    say(f"url:  {url}")
+    say(f"the LAN server (pid {pid}, {ip}:{port}) stops by itself in {SERVE_TTL // 60} min, or: relay qr stop")
+
+
+def cmd_qr(device):
+    if device == "stop":
+        stop_serve()
+        return
+    device_key(device)
+    url, pid, ip, port = serve_profile(device, load_env())
+    link = f"sing-box://import-remote-profile?url={urllib.parse.quote(url, safe='')}#{device}"
     png = Path.home() / "Desktop" / f"relay-{device}-qr.png"
     r = subprocess.run(["qrencode", "-o", str(png), "-s", "12", "-l", "M", link], capture_output=True, text=True)
     if r.returncode != 0:
@@ -675,12 +713,21 @@ ROUTER = "192.168.1.1"       # hairpin NAT: a home client hits the WAN address, 
 
 
 def src_label(ip):
-    """name for a source without a valid user — the UUID names everyone else"""
+    """the source as the Mac sees it: a public address speaks for itself, the router's own address means a
+    client at home (hairpin NAT) — relay who resolves those through the router's NAT table"""
     if ip == ROUTER:
-        return "⚠ home, no user"
+        return "home"
     if ip == "127.0.0.1":
-        return "⚠ self-test (127.0.0.1)"
-    return "⚠ " + ip + (" (lan)" if ipaddress.ip_address(ip).is_private else "")
+        return "self-test"
+    return ip + (" (lan)" if ipaddress.ip_address(ip).is_private else "")
+
+
+def source_note(ip, env):
+    """geo and the RELAY_ALLOW verdict for a public source, empty otherwise"""
+    if ip == ROUTER or ipaddress.ip_address(ip).is_private:
+        return ""
+    e = geo(ip)
+    return f"{e.get('countryCode', '')} {e.get('city', '')[:14]} {operator(e)[:36]} {flag(e, env)}".strip()
 
 
 def parse_log(n=None):
@@ -721,11 +768,7 @@ def parse_log(n=None):
 
 
 def public_note(ip, env):
-    """operator and RELAY_ALLOW verdict for a public source; empty for the router and LAN addresses"""
-    if ip == ROUTER or ipaddress.ip_address(ip).is_private:
-        return ""
-    e = geo(ip)
-    return f"{e.get('countryCode', '')} {operator(e)[:40]} {flag(e, env)}".strip()
+    return source_note(ip, env)
 
 
 def cmd_who(minutes=5):
@@ -740,27 +783,32 @@ def cmd_who(minutes=5):
         return
     groups = {}                                   # device name, or the source for attempts without a valid user
     for c in seen:
-        key = c.get("user") or src_label(c["ip"])
-        g = groups.setdefault(key, {"n": 0, "last": c, "errors": set()})
+        key = c.get("user") or "⚠ " + src_label(c["ip"])
+        g = groups.setdefault(key, {"n": 0, "last": c, "src": {}, "errors": set()})
         g["n"], g["last"] = g["n"] + 1, c
+        g["src"][c["ip"]] = g["src"].get(c["ip"], 0) + 1
         if "error" in c:
             g["errors"].add(c["error"][:100])
     say(f"last {minutes} min: {len(groups)} peer(s), {len(seen)} connection(s)")
-    say(f"{'device':<22} {'conn':>4}  {'last':<8} note")
+    say(f"{'device':<16} {'conn':>4}  {'last':<8} {'from':<16} {'cc':<3} {'city':<14} {'operator / as':<36} note")
     for key, g in sorted(groups.items(), key=lambda kv: -kv[1]["last"]["ts"]):
-        note = " ".join(filter(None, [public_note(g["last"]["ip"], env), ", ".join(sorted(g["errors"]))]))
-        say(f"{key:<22} {g['n']:>4}  {g['last']['when']:<8} {note}")
+        # several sources: the one with most connections names the row, the rest are listed in the note
+        ips = sorted(g["src"], key=lambda ip: -g["src"][ip])
+        ip = ips[0]
+        e = {} if ip == ROUTER or ipaddress.ip_address(ip).is_private else geo(ip)
+        note = " ".join(filter(None, [flag(e, env) if e else "", "+ " + ", ".join(src_label(i) for i in ips[1:]), ", ".join(sorted(g["errors"]))]))
+        say(f"{key:<16} {g['n']:>4}  {g['last']['when']:<8} {src_label(ip):<16} {e.get('countryCode', ''):<3} {(e.get('city') or '')[:14]:<14} {operator(e)[:36]:<36} {note}")
 
 
 def cmd_log(n):
-    """One line per connection — which device, to where, via which outbound — then the other warnings."""
+    """One line per connection — which device, from where, to where, via which outbound — then the other warnings."""
     env = load_env()
     conns, errors = parse_log(n)
-    say(f"{'time':<8} {'device':<24} {'to':<40} {'via':<10} note")
+    say(f"{'time':<8} {'device':<16} {'from':<16} {'to':<40} {'via':<10} note")
     for c in conns:
         via = c.get("out") or ("REFUSED" if "error" in c else "?")
         note = " ".join(filter(None, [public_note(c["ip"], env) if not c.get("user") else "", c.get("error", "")]))
-        say(f"{c['when']:<8} {c.get('user') or src_label(c['ip']):<24} {c.get('dest', '?'):<40} {via:<10} {note}")
+        say(f"{c['when']:<8} {c.get('user') or '⚠ ' + src_label(c['ip']):<16} {src_label(c['ip']):<16} {c.get('dest', '?'):<40} {via:<10} {note}")
     if errors:
         say("warnings and errors:")
         say("\n".join(errors))
@@ -776,7 +824,7 @@ def cmd_geo(ips):
 COMMANDS = {"init": lambda a: cmd_init(), "check": lambda a: cmd_check(), "up": lambda a: cmd_up(), "down": lambda a: cmd_down(),
             "status": lambda a: cmd_status(), "selftest": lambda a: cmd_selftest(), "hairpin": lambda a: cmd_hairpin(),
             "who": lambda a: cmd_who(int(a[0]) if a else 5), "log": lambda a: cmd_log(int(a[0]) if a else 50),
-            "profile": lambda a: cmd_profile(a[0] if a else ""), "qr": lambda a: cmd_qr(a[0] if a else ""), "add": lambda a: cmd_add(a[0] if a else ""), "remove": lambda a: cmd_remove(a[0] if a else ""),
+            "profile": lambda a: cmd_profile(a[0] if a else ""), "qr": lambda a: cmd_qr(a[0] if a else ""), "serve": lambda a: cmd_serve(a[0] if a else ""), "add": lambda a: cmd_add(a[0] if a else ""), "remove": lambda a: cmd_remove(a[0] if a else ""),
             "rotate": lambda a: cmd_rotate(a[0] if a else ""),
             "geo": lambda a: cmd_geo(a) if a else die("usage: relay geo IP...")}
 
