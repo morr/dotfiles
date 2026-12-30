@@ -329,18 +329,27 @@ if [[ -n "$ITERM_SESSION_ID" ]]; then
 fi
 
 #-------------------------------------------------------------------------------
-# WezTerm: the working directory of the pane (OSC 7)
+# WezTerm: the working directory and the running command of the pane
 #-------------------------------------------------------------------------------
-# WezTerm learns where the shell is from this sequence, and ~/.wezterm.lua saves it with the
-# layout, so a tab restored after a restart reopens where the shell was. The characters a URL
-# reads — `%`, `#`, `?` — are encoded by hand; the rest of a path goes into it as is.
+# WezTerm learns where the shell is from OSC 7 and what it is running from the `shell_command`
+# user var — the line as typed, set before it runs and cleared before the next prompt — and
+# ~/.wezterm.lua saves both with the layout, so a tab restored after a restart reopens where the
+# shell was and shows what ran there. The characters a URL reads — `%`, `#`, `?` — are encoded by
+# hand; the rest of a path goes into it as is.
 if [ -n "$WEZTERM_PANE" ]; then
   _wezterm_cwd() {
     local p="${PWD//\%/%25}"; p="${p//\#/%23}"; p="${p//\?/%3F}"
     printf '\e]7;file://%s%s\a' "$HOST" "$p"
   }
+  _wezterm_running() { printf '\e]1337;SetUserVar=shell_command=%s\a' "$1" }
+  _wezterm_precmd() {
+    _wezterm_cwd
+    _wezterm_running "" # nothing runs between the prompt and the next command
+  }
+  _wezterm_preexec() { _wezterm_running "$(printf '%s' "$1" | base64 | tr -d '\n')" }
   autoload -U add-zsh-hook
-  add-zsh-hook precmd _wezterm_cwd
+  add-zsh-hook precmd _wezterm_precmd
+  add-zsh-hook preexec _wezterm_preexec
 fi
 
 #-------------------------------------------------------------------------------

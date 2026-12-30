@@ -527,26 +527,44 @@ table.insert(config.keys, {
 -- Saved layout and pi sessions, restored on the next launch (Cmd+Q, then a new WezTerm).
 --
 -- The layout is written to a JSON file as it changes: every pane's working directory and place in
--- its tab, the active tab and pane, the window's size, and the resume command of the pi session
--- running in the pane. The command comes from ~/.pi/agent/extensions/session-resume.ts as the
--- `pi_resume` user var — the `pi-bolt --session <id>` pi itself prints on exit — and the extension
--- keeps it only while pi runs: it clears the var when the user quits pi and leaves it when the
--- terminal kills pi, which is when it is needed. This build has no `gui-exit` event, so the file
--- is rewritten as the layout changes — on every `pi_resume` change and once a second from
--- `update-status`, with a two-second timer as the fallback — and only when the snapshot differs
--- from what the file holds.
+-- its tab, the active tab and pane, the window's size, the resume command of the pi session running
+-- in the pane, and the line its shell was running. The pi command comes from
+-- ~/.pi/agent/extensions/session-resume.ts as the `pi_resume` user var — the `pi-bolt --session <id>`
+-- pi itself prints on exit — and the extension keeps it only while pi runs: it clears the var when
+-- the user quits pi and leaves it when the terminal kills pi, which is when it is needed. The shell
+-- line comes from .zshrc as the `shell_command` var, set before the command runs and cleared before
+-- the next prompt. This build has no `gui-exit` event, so the file is rewritten as the layout
+-- changes — on every change of either var and once a second from `update-status`, with a two-second
+-- timer as the fallback — and only when the snapshot differs from what the file holds.
 --
 -- On `gui-startup` the windows come back in their order: each tab with its splits and active pane,
 -- the active tab selected, the window's size and fullscreen state, and `cd <dir> && pi-bolt --session
--- <id>` typed into the panes that ran pi. Which desktop (Space) a window was on is the system's to
--- place, not WezTerm's: the windows open on the current one.
+-- <id>` typed into the panes that ran pi. A pane that ran something else gets its line back the way
+-- the line deserves: a program that is the same after a restart is typed and entered, anything else
+-- is typed and left at the prompt, to run or to clear. Which desktop (Space) a window was on is the
+-- system's to place, not WezTerm's: the windows open on the current one.
 local SESSIONS_FILE = os.getenv("WEZTERM_SESSIONS_FILE") -- a second instance under test keeps its own
   or wezterm.home_dir .. "/.local/share/wezterm/sessions.json"
 local SESSIONS_DIR = SESSIONS_FILE:match("^(.*)/[^/]*$")
 local RESUME_VAR = "pi_resume"
+local COMMAND_VAR = "shell_command"
 local SAVE_INTERVAL_SECONDS = 2
 -- A resume command may run pi under either of its two executables on this machine, and nothing else.
 local TRUSTED_PROGRAMS = { pi = true, ["pi-bolt"] = true }
+-- The programs a pane comes back running, besides pi: viewers and TUIs whose whole state is the
+-- directory and the arguments they were started with. A server or a runner with a log of its own
+-- does not: its state is gone with the log, so its line is typed and left at the prompt.
+local RESUMABLE_COMMANDS = {
+  htop = true,
+  lazygit = true,
+  less = true,
+  man = true,
+  nvim = true,
+  top = true,
+  tail = true,
+  vim = true,
+  watch = true,
+}
 
 local function log(message)
   wezterm.log_info("sessions: " .. message)
@@ -594,6 +612,33 @@ local function pane_cwd(pane)
   return (type(path) == "string" and path) or nil
 end
 
+-- The line the pane's shell was running, as typed, or nil at a prompt. `run` is true for a program of
+-- RESUMABLE_COMMANDS with plain arguments: `VAR=value` assignments may come first, and nothing else
+-- may — a `cd … &&` or a pipeline makes the line one to leave at the prompt. The line is typed into
+-- the shell as it stands, so this is also what keeps a forged var from running anything: a var can
+-- be set by anything that writes to the pane.
+local function pane_command(pane)
+  local line = pane:get_user_vars()[COMMAND_VAR]
+  if line == nil or line == "" then
+    return nil
+  end
+
+  line = line:gsub("%c+", " ")
+  local words = {}
+  for word in line:gmatch("%S+") do
+    table.insert(words, word)
+  end
+  local index = 1
+  while words[index] ~= nil and words[index]:match("^[%w_]+=") do
+    index = index + 1
+  end
+  local program = words[index] and words[index]:match("([^/%\\]+)$") or nil
+  local run = program ~= nil
+      and RESUMABLE_COMMANDS[program] == true
+      and not line:find("[;|&<>()`$]")
+  return { line = line, run = run }
+end
+
 -- The layout as data: a window is its terminal area in pixels, its fullscreen state, its tabs and
 -- the active one; a tab is its panes with the cells each covers, which is enough to rebuild the
 -- splits.
@@ -610,9 +655,12 @@ local function snapshot()
 
       local panes = {}
       for _, info in ipairs(tab:panes_with_info()) do
+        local resume = resume_command(info.pane)
         table.insert(panes, {
           cwd = pane_cwd(info.pane),
-          resume = resume_command(info.pane),
+          resume = resume,
+          -- Under pi the shell's line is pi's own command, already kept above.
+          command = (resume == nil) and pane_command(info.pane) or nil,
           active = info.is_active,
           zoomed = info.is_zoomed,
           left = info.left,
@@ -673,7 +721,7 @@ local function schedule_save()
 end
 
 wezterm.on("user-var-changed", function(_, _, name, _)
-  if name == RESUME_VAR then
+  if name == RESUME_VAR or name == COMMAND_VAR then
     save_layout()
   end
 end)
@@ -779,6 +827,7 @@ local function restore_tab(tab, pane, saved)
       bottom = top + (saved_pane.height or 1),
       cwd = saved_pane.cwd,
       resume = saved_pane.resume,
+      command = saved_pane.command,
       active = saved_pane.active,
       zoomed = saved_pane.zoomed,
     })
@@ -789,6 +838,8 @@ local function restore_tab(tab, pane, saved)
     if p.pane ~= nil then
       if p.resume ~= nil then
         p.pane:send_text(resume_line(p.resume))
+      elseif p.command ~= nil then
+        p.pane:send_text(p.command.line .. (p.command.run and "\n" or ""))
       end
       if p.active then
         p.pane:activate()
