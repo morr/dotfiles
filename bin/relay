@@ -871,7 +871,10 @@ def parse_log(n=None):
             # `connection: open connection to HOST using outbound/x[tag]: EOF` is how sing-box logs a closed
             # long-lived connection — not a failure; the rest are real reasons
             err = re.sub(r"^connection: open connection to \S+ using \S+: ", "", msg)
+            err = re.sub(r"^connection: connection (upload|download) (closed|handshake): remote error: ", "", err)
+            err = re.sub(r"^connection: connection (upload|download) (closed|handshake): ", "", err)
             err = re.sub(r"^.*?: process connection from \S+: ", "", err)
+            err = re.sub(r"^TLS handshake: ", "", err)
             if err != "EOF" and not err.endswith(": EOF"):
                 c["error"] = err
     return [conns[cid] for cid in order], errors
@@ -901,12 +904,12 @@ def cmd_who(minutes=5):
     groups = {}                                   # device name, or the source for attempts without a valid user
     for c in seen:
         key = c.get("user") or stranger_label(c)
-        g = groups.setdefault(key, {"n": 0, "last": c, "src": {}, "errors": set()})
+        g = groups.setdefault(key, {"n": 0, "last": c, "src": {}, "errors": {}})
         g["n"], g["last"] = g["n"] + 1, c
         s = c.get("real") or src_label(c["ip"])
         g["src"][s] = g["src"].get(s, 0) + 1
         if "error" in c:
-            g["errors"].add(c["error"][:100])
+            g["errors"][c["error"][:90]] = g["errors"].get(c["error"][:90], 0) + 1
     say(f"last {minutes} min: {len(groups)} peer(s), {len(seen)} connection(s)")
     say(f"{'device':<16} {'conn':>4}  {'last':<8} {'from':<16} {'host':<18} {'cc':<3} {'city':<14} {'operator / as':<36} note")
     unresolved = False
@@ -919,7 +922,7 @@ def cmd_who(minutes=5):
         others = ", ".join(f"{g['src'][s]} {'home' if s == 'home' else s + ' ' + host_label(s, hosts)}".strip() for s in srcs[1:])
         note = " ".join(filter(None, [flag(e, env) if e else "",
                                         "+ " + others if others else "",
-                                        ", ".join(sorted(g["errors"]))]))
+                                        ", ".join(f"{n}× {t}" if n > 1 else t for t, n in sorted(g["errors"].items()))]))
         say(f"{key:<16} {g['n']:>4}  {g['last']['when']:<8} {main:<16} {host_label(main, hosts)[:18]:<18} "
             f"{e.get('countryCode', ''):<3} {(e.get('city') or '')[:14]:<14} {operator(e)[:36]:<36} {note}")
     if unresolved and not router_session():
