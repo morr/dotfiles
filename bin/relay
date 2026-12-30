@@ -1516,16 +1516,16 @@ class Watch:
 
 
 FRAPPE = {"text": 189, "subtext": 188, "overlay": 103, "lavender": 147, "blue": 111, "peach": 216,
-          "green": 150, "yellow": 186, "red": 174, "crust": 235, "surface": 237}   # Catppuccin Frappé by its nearest 256-colour entries
-SELECTION = 18    # the selected row sits on a dark navy, like the block pi draws a running command on; the 256-colour
-                  # palette has no navy that muted, this (#000087) is its nearest one that keeps the row's colours readable
+          "green": 150, "yellow": 186, "red": 174, "crust": 235, "surface": 237, "base": 237}   # Catppuccin Frappé by its nearest 256-colour entries
+SELECTION = 146    # the selected row: a light lavender band with its text in the base colour, the way htop marks the
+                   # current row (#b5bfe2 in Frappé, nearest of the palette: #afafd7)
 
 
 def _styles(curses):
     """style → (attribute, attribute on a device row, attribute on the selected row): the Catppuccin Frappé
     palette, by the nearest entries of the 256-colour palette — the terminal's own scheme may have painted
-    them already. A device row sits on a grey band to part it from its connections; the selection is a
-    navy band behind the row's own colours, not a reversal of them."""
+    them already. A device row sits on a grey band to part it from its connections; the selected row takes a
+    light band and the base colour for its text — htop's cursor — instead of a reversal of its colours."""
     if not curses.has_colors():
         plain = {"label": curses.A_BOLD, "device": curses.A_BOLD, "dim": curses.A_DIM, "value": 0, "down": 0, "up": 0,
                  "tunnel": 0, "direct": 0, "warn": curses.A_BOLD}
@@ -1542,7 +1542,7 @@ def _styles(curses):
     def style(name, *extra):
         e = extra[0] if extra else 0
         return (pair(FRAPPE[name], -1) | e, pair(FRAPPE[name], FRAPPE["surface"]) | e,
-                pair(FRAPPE[name], SELECTION) | e)
+                pair(FRAPPE["base"], SELECTION) | e)
 
     styles = {"label": style("lavender", curses.A_BOLD), "device": style("text", curses.A_BOLD), "value": style("text"),
               "dim": style("overlay"), "down": style("blue"), "up": style("peach"), "tunnel": style("green"),
