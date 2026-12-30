@@ -9,7 +9,7 @@
 | Файл | Что в нём | В git |
 |---|---|---|
 | `relay.json.tmpl` | конфиг сервера с плейсхолдерами `{{…}}` | да |
-| `relay.env` | ключи: приватный/публичный ключ Reality, `short_id`, UUID iPhone и iPad, `RELAY_SERVER` | **нет** (`.gitignore`) |
+| `relay.env` | ключи: приватный/публичный ключ Reality, `short_id`, `RELAY_UUID_<устройство>` для каждого устройства, `RELAY_SERVER` | **нет** (`.gitignore`) |
 | `../bin/relay` | всё остальное: рендер конфига, запуск, профили, мониторинг | да |
 | `~/Library/Caches/relay/` | готовый конфиг, pid, кэш наборов правил | вне репозитория |
 | `~/Library/Logs/relay/sing-box.log` | лог: кто подключился, под кем, куда и через какой выход | вне репозитория |
@@ -25,8 +25,9 @@
 | `relay hairpin` | из домашней сети достучаться до реле через внешний адрес — то, что делает телефон дома по Wi-Fi |
 | `relay who` | кто подключен прямо сейчас: IP → оператор/AS, `⚠` для всего, что не `RELAY_ALLOW` и не RU |
 | `relay log [N]` | по соединению в строке: время, откуда, под кем, куда, через какой выход; отказы — с причиной |
-| `relay profile iphone\|ipad` | клиентский профиль для sing-box MT (iOS) |
-| `relay rotate iphone\|ipad` | новый UUID устройству (потерян телефон), затем `relay down && relay up` и новый профиль |
+| `relay profile <устройство>` | клиентский профиль для sing-box MT (iOS); в логе подключения подписаны именем устройства |
+| `relay add <устройство>` | новое устройство со своим UUID (`iphone-andrey` ↔ `RELAY_UUID_IPHONE_ANDREY`); работающее реле перезапускается |
+| `relay rotate <устройство>` | новый UUID устройству (потерян телефон), затем `relay down && relay up` и новый профиль |
 | `relay init` | создать `relay.env` с новыми ключами, если файла нет |
 | `relay check` | отрендерить конфиг и прогнать `sing-box check` |
 | `relay geo IP…` | гео-lookup с кэшем (`ip-api.com`, напрямую, мимо прокси) |
@@ -39,7 +40,8 @@
    (`ip dhcp host <mac> 192.168.1.125`), правило `ip static tcp ISP 443 192.168.1.125 2443`, `system configuration save`.
    Порт 443 на самом Mac занят `puma-dev`, поэтому реле слушает 2443 — наружу смотрит именно 443.
 4. `relay selftest` → `relay up` → `relay hairpin`.
-5. `relay profile iphone > ~/Desktop/relay-iphone.json` → AirDrop → sing-box MT → импорт профиля.
+5. Для каждого устройства (`relay init` создаёт `iphone` и `ipad`; другие — `relay add iphone-andrey`):
+   `relay profile <устройство> > ~/Desktop/relay-<устройство>.json` → AirDrop → sing-box MT → импорт профиля.
    В настройках туннеля SFI включить «Exclude local network» (AirDrop, AirPlay, админка роутера); kill switch
    (`includeAllNetworks`) и On Demand — по вкусу. Отдельные профили для «дома» и «снаружи» не нужны: hairpin работает.
 6. В LTE: включить туннель, открыть 2ip (должен показать адрес во Франкфурте), `ya.ru`, Reddit, банк; на Mac — `relay who`.
@@ -55,8 +57,8 @@
 
 ## Сменить ключи
 
-- Одно устройство: `relay rotate iphone` → `relay down && relay up` → новый профиль.
-- Всё (Reality-пара, `short_id`, оба UUID): удалить `relay.env`, `relay init`, заново `RELAY_SERVER`, рестарт, новые профили.
+- Одно устройство: `relay rotate iphone-andrey` → `relay down && relay up` → новый профиль.
+- Всё (Reality-пара, `short_id`, все UUID): удалить `relay.env`, `relay init`, `relay add` для каждого устройства, заново `RELAY_SERVER`, рестарт, новые профили.
 
 ## Снять экспозицию
 

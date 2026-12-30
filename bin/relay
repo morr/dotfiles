@@ -10,8 +10,9 @@
   relay hairpin               from the LAN, reach the relay through the router's WAN address (what phones do at home)
   relay who                   peers connected right now, grouped by IP, with operator and a ⚠ for strangers
   relay log [N]               last N lines of the relay log (default 50), source addresses annotated
-  relay profile iphone|ipad   print the sing-box MT (iOS) client profile
-  relay rotate iphone|ipad    new UUID for the device (then `relay down && relay up`, new profile)
+  relay profile <device>        print the sing-box MT (iOS) client profile
+  relay add <device>            new device (a fresh UUID in relay.env; a running relay is restarted)
+  relay rotate <device>        new UUID for the device (then `relay down && relay up`, new profile)
   relay geo IP...             cached geo lookup
 
 Files: dotfiles/sing-box/relay.json.tmpl (committed), dotfiles/sing-box/relay.env (keys, git-ignored);
@@ -50,8 +51,8 @@ DEFAULTS = {
     "RELAY_LOG_LEVEL": "info",
     "RELAY_ALLOW": "AS31133 Beeline VimpelCom ВымпелКом",   # operator markers; country must be RU as well
 }
-SECRETS = ("RELAY_REALITY_PRIVATE_KEY", "RELAY_REALITY_PUBLIC_KEY", "RELAY_SHORT_ID",
-           "RELAY_UUID_IPHONE", "RELAY_UUID_IPAD")
+SECRETS = ("RELAY_REALITY_PRIVATE_KEY", "RELAY_REALITY_PUBLIC_KEY", "RELAY_SHORT_ID")
+DEVICE_NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")     # `iphone-andrey` ↔ RELAY_UUID_IPHONE_ANDREY
 # RELAY_SERVER (the WAN address phones connect to — home IP or KeenDNS name) lives in relay.env as well: this repo is public.
 
 
@@ -80,13 +81,33 @@ def load_env():
 
 def need_secrets(env):
     missing = [k for k in SECRETS if not env.get(k)]
+    if not devices(env):
+        missing.append("RELAY_UUID_<device>")
     if missing:
         die(f"{ENV_FILE} lacks {', '.join(missing)} — run: relay init")
+
+
+def device_key(device):
+    if not DEVICE_NAME.match(device or ""):
+        die(f"device name must look like iphone, ipad-andrey: {device!r}")
+    return "RELAY_UUID_" + device.upper().replace("-", "_")
+
+
+def devices(env):
+    """[(device name, uuid)] for every RELAY_UUID_* key, sorted by name."""
+    return sorted((k[len("RELAY_UUID_"):].lower().replace("_", "-"), v)
+                  for k, v in env.items() if k.startswith("RELAY_UUID_") and v)
+
+
+def users_json(env):
+    users = ",\n          ".join(json.dumps({"name": n, "uuid": u, "flow": "xtls-rprx-vision"}) for n, u in devices(env))
+    return "[\n          " + users + "\n        ]"
 
 
 def render(env, **over):
     need_secrets(env)
     vals = dict(env)
+    vals["RELAY_USERS"] = users_json(env)
     vals.update({k: str(v) for k, v in over.items()})
     vals.setdefault("RELAY_LOG_FILE", str(LOG_FILE))
     vals.setdefault("RELAY_CACHE_DB", str(CACHE_DB))
@@ -278,15 +299,32 @@ def cmd_init():
 
 
 def cmd_rotate(device):
-    if device not in ("iphone", "ipad"):
-        die("usage: relay rotate iphone|ipad")
-    if not ENV_FILE.exists():
-        die(f"no {ENV_FILE}; run: relay init")
-    key = f"RELAY_UUID_{device.upper()}"
+    key = device_key(device)
+    env = load_env()
+    if not env.get(key):
+        die(f"no {key} in {ENV_FILE}; add the device first: relay add {device}")
     new = sing_box("generate", "uuid").stdout.strip()
     lines = [f"{key}={new}" if l.startswith(key + "=") else l for l in ENV_FILE.read_text().splitlines()]
     ENV_FILE.write_text("\n".join(lines) + "\n")
     say(f"{key} rotated; if the relay runs: relay down && relay up; then a new profile: relay profile {device}")
+
+
+def cmd_add(device):
+    key = device_key(device)
+    if not ENV_FILE.exists():
+        die(f"no {ENV_FILE}; run: relay init")
+    if load_env().get(key):
+        say(f"{key} already exists; a new UUID: relay rotate {device}")
+        return
+    new = sing_box("generate", "uuid").stdout.strip()
+    ENV_FILE.write_text(ENV_FILE.read_text().rstrip("\n") + f"\n{key}={new}\n")
+    say(f"{key} written to {ENV_FILE}")
+    if running_pid():          # the server learns the new user from a fresh render
+        cmd_down()
+        cmd_up()
+    else:
+        say("the relay is not running; it picks the device up at the next relay up")
+    say(f"profile: relay profile {device} > ~/Desktop/relay-{device}.json")
 
 
 def cmd_check():
@@ -402,12 +440,13 @@ def client_profile(env, uuid, server, server_port):
 
 
 def cmd_profile(device):
-    if device not in ("iphone", "ipad"):
-        die("usage: relay profile iphone|ipad")
+    key = device_key(device)
     env = load_env()
     need_secrets(env)
+    if not env.get(key):
+        die(f"no {key} in {ENV_FILE} — add the device: relay add {device}")
     server = env.get("RELAY_SERVER") or die("RELAY_SERVER is not set in sing-box/relay.env — the address the phones connect to")
-    profile = client_profile(env, env[f"RELAY_UUID_{device.upper()}"], server, int(env["RELAY_PUBLIC_PORT"]))
+    profile = client_profile(env, env[key], server, int(env["RELAY_PUBLIC_PORT"]))
     tmp = RUNTIME / f"profile-{device}.json"
     tmp.parent.mkdir(parents=True, exist_ok=True)
     tmp.write_text(json.dumps(profile, indent=2, ensure_ascii=False) + "\n")
@@ -612,7 +651,8 @@ def cmd_geo(ips):
 COMMANDS = {"init": lambda a: cmd_init(), "check": lambda a: cmd_check(), "up": lambda a: cmd_up(), "down": lambda a: cmd_down(),
             "status": lambda a: cmd_status(), "selftest": lambda a: cmd_selftest(), "hairpin": lambda a: cmd_hairpin(),
             "who": lambda a: cmd_who(), "log": lambda a: cmd_log(int(a[0]) if a else 50),
-            "profile": lambda a: cmd_profile(a[0] if a else ""), "rotate": lambda a: cmd_rotate(a[0] if a else ""),
+            "profile": lambda a: cmd_profile(a[0] if a else ""), "add": lambda a: cmd_add(a[0] if a else ""),
+            "rotate": lambda a: cmd_rotate(a[0] if a else ""),
             "geo": lambda a: cmd_geo(a) if a else die("usage: relay geo IP...")}
 
 

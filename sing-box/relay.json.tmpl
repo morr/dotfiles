@@ -19,18 +19,7 @@
       "tag": "vless-in",
       "listen": "::",
       "listen_port": {{RELAY_PORT}},
-      "users": [
-        {
-          "name": "iphone",
-          "uuid": "{{RELAY_UUID_IPHONE}}",
-          "flow": "xtls-rprx-vision"
-        },
-        {
-          "name": "ipad",
-          "uuid": "{{RELAY_UUID_IPAD}}",
-          "flow": "xtls-rprx-vision"
-        }
-      ],
+      "users": {{RELAY_USERS}},
       "tls": {
         "enabled": true,
         "server_name": "{{RELAY_SERVER_NAME}}",
