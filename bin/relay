@@ -63,7 +63,7 @@ DEFAULTS = {
     "RELAY_PUBLIC_PORT": "443",
     "RELAY_SERVER_NAME": "www.microsoft.com",   # Reality: SNI the phones send and the site a probe is shown
     "RELAY_SOCKS_PORT": "5555",
-    "RELAY_LOG_LEVEL": "info",
+    "RELAY_LOG_LEVEL": "debug",       # the sniffed domain of a by-address connection is logged at debug only
     "RELAY_ALLOW": "AS31133 Beeline VimpelCom ВымпелКом",   # operator markers; country must be RU as well
 }
 SECRETS = ("RELAY_REALITY_PRIVATE_KEY", "RELAY_REALITY_PUBLIC_KEY", "RELAY_SHORT_ID")
@@ -157,8 +157,11 @@ def port_open(host, port, timeout=1.0):
 
 
 def port_free(port):
+    """as sing-box binds: with SO_REUSEADDR, so the closed connections of a just-stopped relay (TIME_WAIT)
+    do not look like a busy port"""
     for host in ("0.0.0.0", "::"):
         s = socket.socket(socket.AF_INET6 if host == "::" else socket.AF_INET, socket.SOCK_STREAM)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             s.bind((host, port))
         except OSError:
@@ -361,6 +364,16 @@ def cmd_check():
     say((r.stdout + r.stderr).strip() or f"ok: {cfg}")
 
 
+def rotate_log(limit=50 * 1024 * 1024):
+    """One previous copy: sing-box.log → sing-box.log.1 once it is past limit bytes."""
+    try:
+        if LOG_FILE.stat().st_size > limit:
+            LOG_FILE.replace(LOG_FILE.with_suffix(".log.1"))
+            say(f"log rotated: {LOG_FILE.with_suffix('.log.1').name}")
+    except OSError:
+        pass
+
+
 def cmd_up():
     env = load_env()
     need_secrets(env)
@@ -371,12 +384,17 @@ def cmd_up():
     port, socks = int(env["RELAY_PORT"]), int(env["RELAY_SOCKS_PORT"])
     if not port_open("127.0.0.1", socks, 2):
         die(f"nothing listens on 127.0.0.1:{socks} — the ssh tunnel is down (launchctl list | grep ssh-tunnel)")
+    for _ in range(8):              # a relay just stopped needs a moment to let go of its port
+        if port_free(port):
+            break
+        time.sleep(0.5)
     if not port_free(port):
         die(f"port {port} is busy:\n{listeners(port)}")
     cfg = write_rendered(env)
     r = sing_box("check", "-c", str(cfg))
     if r.returncode != 0:
         die("sing-box check failed:\n" + (r.stdout + r.stderr).strip())
+    rotate_log()
     LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
     out = open(RUNTIME / "relay.out", "ab")
     p = subprocess.Popen(["caffeinate", "-i", "-s", "sing-box", "run", "-c", str(cfg)],
@@ -867,6 +885,11 @@ def parse_log(n=None):
             c.update(user=u.group(1), dest=u.group(2))
         elif "outbound connection to" in msg:
             c["out"] = re.search(r"outbound/\w+\[([^\]]+)\]", msg).group(1)
+        elif "sniffed protocol:" in msg:
+            # debug level: `router: sniffed protocol: tls, domain: github.com` — the name behind a by-address destination
+            d = re.search(r"domain: (\S+)", msg)
+            if d:
+                c["domain"] = d.group(1)
         elif level in ("WARN", "ERROR"):
             # `connection: open connection to HOST using outbound/x[tag]: EOF` is how sing-box logs a closed
             # long-lived connection — not a failure; the rest are real reasons
@@ -934,12 +957,17 @@ def cmd_log(n):
     env = load_env()
     conns, errors = parse_log(n)
     hosts = resolve_sources(conns)
-    say(f"{'time':<8} {'device':<16} {'from':<16} {'host':<18} {'to':<40} {'via':<10} note")
+    say(f"{'time':<8} {'device':<16} {'from':<16} {'host':<18} {'to':<52} {'via':<10} note")
     for c in conns:
         via = c.get("out") or ("REFUSED" if "error" in c else "?")
         src = c.get("real") or src_label(c["ip"])
         note = " ".join(filter(None, [public_note(src, env) if not c.get("user") else "", c.get("error", "")]))
-        say(f"{c['when']:<8} {c.get('user') or stranger_label(c):<16} {src:<16} {host_label(src, hosts)[:18]:<18} {c.get('dest', '?'):<40} {via:<10} {note}")
+        # the address the client asked for, then the name the relay sniffed in it (the same name: no repeat)
+        dest = c.get("dest", "?")
+        d = c.get("domain")
+        if d and d not in dest:
+            dest = f"{dest} {d}"
+        say(f"{c['when']:<8} {c.get('user') or stranger_label(c):<16} {src:<16} {host_label(src, hosts)[:18]:<18} {dest[:52]:<52} {via:<10} {note}")
     if errors:
         say("warnings and errors:")
         say("\n".join(errors))
