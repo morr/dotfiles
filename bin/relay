@@ -47,6 +47,7 @@ GEO_CACHE = RUNTIME / "geo.json"
 GEO_TTL = 7 * 24 * 3600
 SERVE_DIR = RUNTIME / "serve"            # profiles offered over HTTP on the LAN (relay qr)
 SERVE_PID = RUNTIME / "serve.pid"
+SERVE_ADDR = RUNTIME / "serve.addr"
 SERVE_PORT = RUNTIME / "serve.port"
 SERVE_TTL = 30 * 60
 
@@ -491,21 +492,21 @@ def lan_ip():
 
 
 def serving():
-    """(pid, port) of the LAN HTTP server serving SERVE_DIR, or (None, None)."""
+    """(pid, address, port) of the LAN HTTP server serving SERVE_DIR, or (None, None, None)."""
     try:
-        pid, port = int(SERVE_PID.read_text()), int(SERVE_PORT.read_text())
+        pid, addr, port = int(SERVE_PID.read_text()), SERVE_ADDR.read_text().strip(), int(SERVE_PORT.read_text())
     except (OSError, ValueError):
-        return None, None
+        return None, None, None
     cmd = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout
-    return (pid, port) if "http.server" in cmd else (None, None)
+    return (pid, addr, port) if "http.server" in cmd else (None, None, None)
 
 
 def cmd_qr(device):
     if device == "stop":
-        pid, _ = serving()
+        pid, _, _ = serving()
         if pid:
             os.kill(pid, signal.SIGTERM)
-        for f in (SERVE_PID, SERVE_PORT):
+        for f in (SERVE_PID, SERVE_ADDR, SERVE_PORT):
             f.unlink(missing_ok=True)
         say("relay: LAN profile server " + ("stopped" if pid else "was not running"))
         return
@@ -514,18 +515,19 @@ def cmd_qr(device):
     SERVE_DIR.mkdir(parents=True, exist_ok=True)
     os.chmod(SERVE_DIR, 0o700)
     (SERVE_DIR / f"{device}.json").write_text(json.dumps(profile, indent=2, ensure_ascii=False) + "\n")
-    ip = lan_ip()
-    pid, port = serving()
+    pid, ip, port = serving()
     if pid is None:
+        ip = lan_ip()
         port = 8188
         while not port_free(port):
             port += 1
         out = open(RUNTIME / "serve.log", "ab")
         srv = subprocess.Popen([sys.executable, "-m", "http.server", str(port), "--bind", ip, "--directory", str(SERVE_DIR)],
                                stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
-        subprocess.Popen(["bash", "-c", f"sleep {SERVE_TTL}; kill {srv.pid} 2>/dev/null; rm -f {SERVE_PID} {SERVE_PORT}"],
+        subprocess.Popen(["bash", "-c", f"sleep {SERVE_TTL}; kill {srv.pid} 2>/dev/null; rm -f {SERVE_PID} {SERVE_ADDR} {SERVE_PORT}"],
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         SERVE_PID.write_text(f"{srv.pid}\n")
+        SERVE_ADDR.write_text(f"{ip}\n")
         SERVE_PORT.write_text(f"{port}\n")
         pid = srv.pid
     link = f"sing-box://import-remote-profile?url={urllib.parse.quote(f'http://{ip}:{port}/{device}.json', safe='')}#{device}"
