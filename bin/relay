@@ -1447,9 +1447,10 @@ class Watch:
 
         wide = cols["n2"] > 0
         now = time.time()
-        line(("label", "relay "), ("value", info), ("dim", f" · {time.strftime('%H:%M:%S')}"))
+        line(("label", "RELAY "), ("value", info), ("dim", f" · {time.strftime('%H:%M:%S')}"))
         if self.error:
             line(("warn", self.error), ("dim", "  — is the relay up? relay up"))
+        line()                                                   # the header stands apart from the grid
 
         # speed: a sparkline per direction in the text column, the numbers in theirs — the totals and the
         # rate of this tick, then under them the peak and the average over the window
