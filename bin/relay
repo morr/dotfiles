@@ -1197,7 +1197,7 @@ class Watch:
         self.prev, self.prev_total, self.last_tick = {}, None, None
         self.error = None
         self.fold, self.hide_direct, self.sort, self.sel, self.first = set(), False, 0, 0, 0
-        self.sel_lines = set()
+        self.sel_lines, self.band_lines = set(), set()      # the selected row; the device rows, drawn on their own band
         self.interval = 1.0
         self.home_host, self.geo_note = {}, {}
         self.sources_done = False
@@ -1403,11 +1403,12 @@ class Watch:
         if sel >= self.first + avail:
             self.first = sel - avail + 1
         shown = rows[self.first:self.first + avail]
-        self.sel_lines = set()
+        self.sel_lines, self.band_lines = set(), set()
         for k, (kind, dev, payload) in enumerate(shown):
             if kind == "device":
                 row("▾ " if dev not in self.fold else "▸ ", dev, self.source_of(payload), f"{len(payload)} conn", self.nums(payload, wide),
                     style={"name": "device"})
+                self.band_lines.add(len(out) - 1)
             else:
                 c, i, count = payload
                 sp = self.speed[c["id"]]
@@ -1429,17 +1430,18 @@ class Watch:
 
 
 FRAPPE = {"text": 189, "subtext": 188, "overlay": 103, "lavender": 147, "blue": 111, "peach": 216,
-          "green": 150, "yellow": 186, "red": 174, "crust": 235, "surface": 237}   # Catppuccin Frappé by its nearest 256-colour entries
+          "green": 150, "yellow": 186, "red": 174, "crust": 235, "surface": 237, "highlight": 238}   # Catppuccin Frappé by its nearest 256-colour entries
 
 
 def _styles(curses):
-    """style → (attribute, attribute on the selected row): the Catppuccin Frappé palette, by the nearest
-    entries of the 256-colour palette — the terminal's own scheme may have painted them already. The
-    selection is a quiet grey band behind the row's own colours, not a reversal of them."""
+    """style → (attribute, attribute on a device row, attribute on the selected row): the Catppuccin Frappé
+    palette, by the nearest entries of the 256-colour palette — the terminal's own scheme may have painted
+    them already. A device row sits on a grey band to part it from its connections; the selection is a
+    lighter band behind the row's own colours, not a reversal of them."""
     if not curses.has_colors():
         plain = {"label": curses.A_BOLD, "device": curses.A_BOLD, "dim": curses.A_DIM, "value": 0, "down": 0, "up": 0,
                  "tunnel": 0, "direct": 0, "warn": curses.A_BOLD}
-        return {k: (v, v | curses.A_REVERSE) for k, v in plain.items()} | {"bar": (curses.A_REVERSE | curses.A_BOLD,) * 2}
+        return {k: (v, v | curses.A_BOLD, v | curses.A_REVERSE) for k, v in plain.items()} | {"bar": (curses.A_REVERSE | curses.A_BOLD,) * 3}
     curses.start_color()
     curses.use_default_colors()
     pairs = {}
@@ -1451,13 +1453,14 @@ def _styles(curses):
 
     def style(name, *extra):
         e = extra[0] if extra else 0
-        return pair(FRAPPE[name], -1) | e, pair(FRAPPE[name], FRAPPE["surface"]) | e
+        return (pair(FRAPPE[name], -1) | e, pair(FRAPPE[name], FRAPPE["surface"]) | e,
+                pair(FRAPPE[name], FRAPPE["highlight"]) | e)
 
     styles = {"label": style("lavender", curses.A_BOLD), "device": style("text", curses.A_BOLD), "value": style("text"),
               "dim": style("overlay"), "down": style("blue"), "up": style("peach"), "tunnel": style("green"),
               "direct": style("yellow"), "warn": style("red", curses.A_BOLD)}
     bar = pair(FRAPPE["crust"], FRAPPE["green"]) | curses.A_BOLD
-    styles["bar"] = (bar, bar)
+    styles["bar"] = (bar,) * 3
     return styles
 
 
@@ -1474,14 +1477,14 @@ def _draw(scr, view, env, styles):
     for y, segs in enumerate(view.frame(w, h, relay_info(env))[:h]):
         x = 0
         sel = y in view.sel_lines
+        variant = 2 if sel else 1 if y in view.band_lines else 0
         limit = w - 1 if y == h - 1 else w                  # the very last cell of the screen cannot be written
         for style, text in segs:
             if x + len(text) >= limit:
                 text = text[:max(0, limit - x)]
             try:
                 if text:
-                    normal, selected = styles.get(style, (0, 0))
-                    scr.addstr(y, x, text, selected if sel else normal)
+                    scr.addstr(y, x, text, styles.get(style, (0, 0, 0))[variant])
             except curses.error:
                 pass
             x += len(text)
