@@ -11,6 +11,8 @@
   relay who                   peers connected right now, grouped by IP, with operator and a ⚠ for strangers
   relay log [N]               last N lines of the relay log (default 50), source addresses annotated
   relay profile <device>        print the sing-box MT (iOS) client profile
+  relay qr <device>             the same profile as an import QR code: served over HTTP on the LAN for 30 minutes
+  relay qr stop                 stop that HTTP server earlier
   relay add <device>            new device (a fresh UUID in relay.env; a running relay is restarted)
   relay remove <device>         forget the device (a running relay is restarted)
   relay rotate <device>        new UUID for the device (then `relay down && relay up`, new profile)
@@ -43,6 +45,10 @@ RENDERED = RUNTIME / "relay.json"
 PID_FILE = RUNTIME / "relay.pid"
 GEO_CACHE = RUNTIME / "geo.json"
 GEO_TTL = 7 * 24 * 3600
+SERVE_DIR = RUNTIME / "serve"            # profiles offered over HTTP on the LAN (relay qr)
+SERVE_PID = RUNTIME / "serve.pid"
+SERVE_PORT = RUNTIME / "serve.port"
+SERVE_TTL = 30 * 60
 
 DEFAULTS = {
     "RELAY_PORT": "2443",                # LAN port on this Mac; Keenetic forwards WAN 443 here (puma-dev holds 443)
@@ -452,9 +458,8 @@ def client_profile(env, uuid, server, server_port):
     }
 
 
-def cmd_profile(device):
+def build_profile(env, device):
     key = device_key(device)
-    env = load_env()
     need_secrets(env)
     if not env.get(key):
         die(f"no {key} in {ENV_FILE} — add the device: relay add {device}")
@@ -466,7 +471,72 @@ def cmd_profile(device):
     r = sing_box("check", "-c", str(tmp))
     if r.returncode != 0:
         die("profile does not pass sing-box check:\n" + (r.stdout + r.stderr).strip())
-    print(json.dumps(profile, indent=2, ensure_ascii=False))
+    return profile
+
+
+def cmd_profile(device):
+    print(json.dumps(build_profile(load_env(), device), indent=2, ensure_ascii=False))
+
+
+def lan_ip():
+    ip = subprocess.run(["ipconfig", "getifaddr", "en0"], capture_output=True, text=True).stdout.strip()
+    if ip:
+        return ip
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("192.168.1.1", 9))          # nothing is sent: the route only picks our address
+        return s.getsockname()[0]
+    finally:
+        s.close()
+
+
+def serving():
+    """(pid, port) of the LAN HTTP server serving SERVE_DIR, or (None, None)."""
+    try:
+        pid, port = int(SERVE_PID.read_text()), int(SERVE_PORT.read_text())
+    except (OSError, ValueError):
+        return None, None
+    cmd = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout
+    return (pid, port) if "http.server" in cmd else (None, None)
+
+
+def cmd_qr(device):
+    if device == "stop":
+        pid, _ = serving()
+        if pid:
+            os.kill(pid, signal.SIGTERM)
+        for f in (SERVE_PID, SERVE_PORT):
+            f.unlink(missing_ok=True)
+        say("relay: LAN profile server " + ("stopped" if pid else "was not running"))
+        return
+    device_key(device)
+    profile = build_profile(load_env(), device)
+    SERVE_DIR.mkdir(parents=True, exist_ok=True)
+    os.chmod(SERVE_DIR, 0o700)
+    (SERVE_DIR / f"{device}.json").write_text(json.dumps(profile, indent=2, ensure_ascii=False) + "\n")
+    ip = lan_ip()
+    pid, port = serving()
+    if pid is None:
+        port = 8188
+        while not port_free(port):
+            port += 1
+        out = open(RUNTIME / "serve.log", "ab")
+        srv = subprocess.Popen([sys.executable, "-m", "http.server", str(port), "--bind", ip, "--directory", str(SERVE_DIR)],
+                               stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+        subprocess.Popen(["bash", "-c", f"sleep {SERVE_TTL}; kill {srv.pid} 2>/dev/null; rm -f {SERVE_PID} {SERVE_PORT}"],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        SERVE_PID.write_text(f"{srv.pid}\n")
+        SERVE_PORT.write_text(f"{port}\n")
+        pid = srv.pid
+    link = f"sing-box://import-remote-profile?url={urllib.parse.quote(f'http://{ip}:{port}/{device}.json', safe='')}#{device}"
+    png = Path.home() / "Desktop" / f"relay-{device}-qr.png"
+    r = subprocess.run(["qrencode", "-o", str(png), "-s", "12", "-l", "M", link], capture_output=True, text=True)
+    if r.returncode != 0:
+        die(f"the link is ready but no QR: {r.stderr.strip()} (brew install qrencode). Link: {link}")
+    subprocess.run(["open", str(png)])
+    say(f"link: {link}")
+    say(f"QR:   {png} — opened in Preview; scan it in sing-box MT: Profiles → + → Scan QR Code (phone on the home Wi-Fi)")
+    say(f"the LAN server (pid {pid}, {ip}:{port}) stops by itself in {SERVE_TTL // 60} min, or: relay qr stop")
 
 
 def curl(*args, body=False):
@@ -664,7 +734,7 @@ def cmd_geo(ips):
 COMMANDS = {"init": lambda a: cmd_init(), "check": lambda a: cmd_check(), "up": lambda a: cmd_up(), "down": lambda a: cmd_down(),
             "status": lambda a: cmd_status(), "selftest": lambda a: cmd_selftest(), "hairpin": lambda a: cmd_hairpin(),
             "who": lambda a: cmd_who(), "log": lambda a: cmd_log(int(a[0]) if a else 50),
-            "profile": lambda a: cmd_profile(a[0] if a else ""), "add": lambda a: cmd_add(a[0] if a else ""), "remove": lambda a: cmd_remove(a[0] if a else ""),
+            "profile": lambda a: cmd_profile(a[0] if a else ""), "qr": lambda a: cmd_qr(a[0] if a else ""), "add": lambda a: cmd_add(a[0] if a else ""), "remove": lambda a: cmd_remove(a[0] if a else ""),
             "rotate": lambda a: cmd_rotate(a[0] if a else ""),
             "geo": lambda a: cmd_geo(a) if a else die("usage: relay geo IP...")}
 

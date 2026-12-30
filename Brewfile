@@ -22,6 +22,7 @@ brew 'wget'
 # brew 'asdf'
 brew 'gh' # github cli
 brew 'sing-box' # proxy relay for iPhone/iPad, see bin/relay
+brew 'qrencode' # QR codes for `relay qr` (import links for sing-box MT)
 
 brew 'overmind'
 brew 'tmux'

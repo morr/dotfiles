@@ -26,6 +26,7 @@
 | `relay who` | кто подключен прямо сейчас: IP → оператор/AS, `⚠` для всего, что не `RELAY_ALLOW` и не RU |
 | `relay log [N]` | по соединению в строке: время, откуда, под кем, куда, через какой выход; отказы — с причиной |
 | `relay profile <устройство>` | клиентский профиль для sing-box MT (iOS); в логе подключения подписаны именем устройства |
+| `relay qr <устройство>` | тот же профиль как QR для «Scan QR Code» в sing-box MT: JSON на 30 минут отдаётся по HTTP из локальной сети (`relay qr stop` — раньше); телефон на домашнем Wi-Fi |
 | `relay add <устройство>` | новое устройство со своим UUID (`iphone-andrey` ↔ `RELAY_UUID_IPHONE_ANDREY`); работающее реле перезапускается |
 | `relay remove <устройство>` | забыть устройство (ключ больше не действует); работающее реле перезапускается |
 | `relay rotate <устройство>` | новый UUID устройству (потерян телефон), затем `relay down && relay up` и новый профиль |
@@ -42,7 +43,10 @@
    Порт 443 на самом Mac занят `puma-dev`, поэтому реле слушает 2443 — наружу смотрит именно 443.
 4. `relay selftest` → `relay up` → `relay hairpin`.
 5. Для каждого устройства (`relay init` создаёт только ключи; устройства — `relay add iphone-andrey`):
-   `relay profile <устройство> > ~/Desktop/relay-<устройство>.json` → AirDrop → sing-box MT → импорт профиля.
+   `relay profile <устройство> > ~/Desktop/relay-<устройство>.json` → AirDrop → sing-box MT → импорт профиля,
+   либо без файла: `relay qr <устройство>` → PNG на рабочем столе → в sing-box MT «Profiles → + → Scan QR Code».
+   Внутри QR — ссылка `sing-box://import-remote-profile` на одноразовый HTTP-адрес в локальной сети; сам профиль
+   в обоих случаях подключается к внешнему адресу роутера, домашний Wi-Fi нужен только на момент импорта.
    В настройках туннеля SFI включить «Exclude local network» (AirDrop, AirPlay, админка роутера); kill switch
    (`includeAllNetworks`) и On Demand — по вкусу. Отдельные профили для «дома» и «снаружи» не нужны: hairpin работает.
 6. В LTE: включить туннель, открыть 2ip (должен показать адрес во Франкфурте), `ya.ru`, Reddit, банк; на Mac — `relay who`.
