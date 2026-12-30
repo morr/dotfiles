@@ -44,7 +44,7 @@ Options:
                         (chrome, brave, edge, firefox, safari, ...)
       --no-cookies      never fall back to browser cookies
       --proxy URL       use this proxy instead of the default
-                        socks5://127.0.0.1:5555
+                        http://127.0.0.1:1080
       --no-proxy        connect straight out, ignoring the proxy and any
                         HTTP_PROXY / HTTPS_PROXY in the environment
       --playlist        follow a playlist in the URL instead of taking the
@@ -94,11 +94,11 @@ note() { echo "yt-mp3: $*" >&2; }
 dir="$HOME/Library/Mobile Documents/com~apple~CloudDocs/Downloads"
 bitrate=256K
 browser=
-# Everything goes through the local SOCKS5 tunnel: the ISP's DPI tears down
-# connections to googlevideo.com mid-download, which surfaces as
+# Everything goes through the local proxy relay (dotfiles/bin/relay, its entrance for this Mac): the
+# ISP's DPI tears down connections to googlevideo.com mid-download, which surfaces as
 # "[SSL: UNEXPECTED_EOF_WHILE_READING]" followed by a 403. An empty value means
 # a direct connection, which is also what yt-dlp reads it as.
-proxy=socks5://127.0.0.1:5555
+proxy=http://127.0.0.1:1080
 auto_cookies=1
 playlist=--no-playlist
 telegram=1
