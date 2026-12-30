@@ -5,15 +5,11 @@
     <key>Label</key>
     <string>com.morr.ssh-tunnel</string>
 
+    <!-- The ssh SOCKS tunnel 127.0.0.1:5555 → airflow, the exit of the relay chain. It runs inside
+         Library/ssh-tunnel.app so that System Settings names the item, not "ssh". -->
     <key>ProgramArguments</key>
     <array>
-        <string>/usr/bin/ssh</string>
-        <string>-4</string>
-        <string>-D</string>
-        <string>5555</string>
-        <string>-q</string>
-        <string>-N</string>
-        <string>airflow</string>
+        <string>/Users/morr/dotfiles/Library/ssh-tunnel.app/Contents/MacOS/ssh-tunnel</string>
     </array>
 
     <key>RunAtLoad</key>

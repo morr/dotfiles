@@ -1,0 +1,5 @@
+#!/bin/sh
+# What launchd runs for com.morr.mcp-autorestart: the bundle around the watcher that reloads the dotfiles
+# MCP servers, so that System Settings names the background item "mcp-autorestart" — a bare script would be
+# shown there by its interpreter, "node".
+exec /opt/homebrew/bin/node /Users/morr/dotfiles/bin/mcp-autorestart.mjs

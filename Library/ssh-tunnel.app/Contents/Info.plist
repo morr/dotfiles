@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- The face of the ssh SOCKS tunnel in System Settings → Login Items: launchd shows the bundle's name
+         there, where the bare command would be shown as "ssh". The tunnel itself is the one ssh line in
+         MacOS/ssh-tunnel. -->
+    <key>CFBundleName</key>
+    <string>ssh-tunnel</string>
+    <key>CFBundleDisplayName</key>
+    <string>ssh-tunnel</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.morr.ssh-tunnel</string>
+    <key>CFBundleExecutable</key>
+    <string>ssh-tunnel</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSUIElement</key>
+    <true/>
+</dict>
+</plist>

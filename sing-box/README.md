@@ -19,6 +19,7 @@
 | `../secrets/relay.env` | ключи: приватный/публичный ключ Reality, `short_id`, `RELAY_UUID_<устройство>` для каждого устройства, `RELAY_SERVER`; вход на роутер для `relay who`/`log` — `KEENETIC_HOST`, `KEENETIC_LOGIN`, `KEENETIC_PASSWORD` | **нет** (каталог `secrets/` в `.gitignore`) |
 | `../bin/relay` | всё остальное: рендер конфига, запуск, профили, мониторинг | да |
 | `../Library/relay-watcher.app/` | обёртка, которую launchd запускает для `com.morr.relay`: в System Settings → Login Items элемент называется `relay-watcher`, а не по интерпретатору | да |
+| `../Library/ssh-tunnel.app/` | то же для `com.morr.ssh-tunnel` (тоннель `ssh -D 5555 airflow`): элемент называется `ssh-tunnel`, а не `ssh` | да |
 | `../proxy/apply.sh`, `../proxy/README.md` | системный прокси macOS → `127.0.0.1:1080` и что осталось в исключениях macOS | да |
 | `~/Library/Caches/relay/` | готовый конфиг, pid, кэш наборов правил | вне репозитория |
 | `~/Library/Logs/relay/sing-box.log` | лог: кто подключился, под кем, куда и через какой выход | вне репозитория |

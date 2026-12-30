@@ -1,0 +1,4 @@
+#!/bin/sh
+# What launchd runs for com.morr.ssh-tunnel: the bundle around the ssh SOCKS tunnel (127.0.0.1:5555 → airflow),
+# so that System Settings names the background item "ssh-tunnel" — a bare command would be shown there as "ssh".
+exec /usr/bin/ssh -4 -D 5555 -q -N airflow

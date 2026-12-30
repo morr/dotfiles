@@ -123,6 +123,15 @@ targets the wired address `.125`; the Mac's Wi-Fi is `.81` and nothing points at
   old port; it is uninstalled once they are restarted.
 - **`caffeinate -i -s`** keeps the system awake but lets the display sleep; work outside `relay up`
   carries its own `caffeinate`.
+- **The agent missing after a login.** `launchctl print gui/$(id -u)/com.morr.relay` says *Could not find
+  service* while `relay status` shows a hand-started relay: the base of background items has the record
+  `disallowed` (`sfltool dumpbtm`; a healthy agent reads `allowed`) — the switch in System Settings → General →
+  Login Items & Extensions. The record is made when the plist appears in `~/Library/LaunchAgents`, whose entry
+  is a symlink: an edit to its target is not seen, and the record keeps its old name until the symlink is removed
+  and created again; the switch state stays with the identifier. A `bootstrap` straight after `bootout` answers
+  *Input/output error (5)* — the retry a couple of seconds later passes. Until the next login
+  `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.morr.relay.plist` loads the agent beside a
+  running relay.
 
 ## Where things live
 
@@ -133,6 +142,8 @@ its README (the system proxy of macOS towards the entrance, what stays in the ma
 `secrets/relay.env` (Reality keys, `short_id`, UUIDs, `RELAY_SERVER`, `KEENETIC_*`), `~/.config/sing-box`
 (symlink), `Library/LaunchAgents/com.morr.relay.plist` (the autostart; symlinked like the other agents) with
 `Library/relay-watcher.app` (the bundle launchd runs, so that Login Items names the item `relay-watcher`,
-not the interpreter), `~/Library/Caches/relay/` (rendered config, pid, rule-set cache, served profiles, `ui.json` — the devices
+not the interpreter), `Library/LaunchAgents/com.morr.ssh-tunnel.plist` (the ssh SOCKS tunnel, the chain's exit)
+with `Library/ssh-tunnel.app` (same reason: the name `ssh-tunnel`, where the bare command read `ssh`),
+`~/Library/Caches/relay/` (rendered config, pid, rule-set cache, served profiles, `ui.json` — the devices
 the live view had folded, kept by name between runs), `~/Library/Logs/relay/sing-box.log`. The completion `_relay` sits beside `_pi-bolt` under
 `dotfiles/.oh-my-zsh/custom/completions/`.

@@ -4,10 +4,12 @@
 <dict>
     <key>Label</key>
     <string>com.morr.mcp-autorestart</string>
+
+    <!-- The watcher that reloads the dotfiles MCP servers when their source changes (bin/mcp-autorestart.mjs).
+         It runs inside Library/mcp-autorestart.app so that System Settings names the item, not "node". -->
     <key>ProgramArguments</key>
     <array>
-        <string>/opt/homebrew/bin/node</string>
-        <string>/Users/morr/dotfiles/bin/mcp-autorestart.mjs</string>
+        <string>/Users/morr/dotfiles/Library/mcp-autorestart.app/Contents/MacOS/mcp-autorestart</string>
     </array>
     <key>RunAtLoad</key>
     <true/>
