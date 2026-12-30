@@ -58,8 +58,9 @@ context is paid for by every following turn. Three rules follow from that.
    subagents, not one marathon agent.
 3. **Compact between logical units.** Finishing an issue, a plan item, or a drill wave in a
    long session, the next unit starts clean: hand it to a fresh agent, or — when it must
-   run in place — ask the user for `/compact` (a CLI command of the user's; the agent has
-   no tool that runs it). Never carry a finished task's context into the next one.
+   run in place — compact it with a handoff: `self_compact` in pi (`/self-compact` sends the
+   request for it), the `self-compact` skill in zcode, where only the user's own
+   `/compact <handoff>` line runs it. Never carry a finished task's context into the next one.
 
 The same arithmetic applies to skills: a skill whose SKILL.md exceeds ~30K characters is
 split into stages — SKILL.md keeps the map and the constants, the stages live in
