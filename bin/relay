@@ -1370,12 +1370,12 @@ class Watch:
         down, up = self.hist[-1] if self.hist else (0.0, 0.0)
         graph = cols["text"] - 1
         row("SPEED ", "↓ download", spark(hist_d, graph), "",
-            [amt("↓", self.totals[0]), amt("↑", self.totals[1]), rate("↓", down), rate("↑", up)], style={"name": "down"})
+            [amt("↓", self.totals[0]), amt("↑", self.totals[1]), rate("↓", down), rate("↑", up)], style={"name": "down", "text": "down"})
         if wide:
-            row("", "↑ upload", spark(hist_u, graph), "", ["", "", peak(hist_d), peak(hist_u)], style={"name": "up"})
+            row("", "↑ upload", spark(hist_u, graph), "", ["", "", peak(hist_d), peak(hist_u)], style={"name": "up", "text": "up"})
             row("", "", "", "", ["", "", avg(hist_d), avg(hist_u)])
         else:
-            row("", "↑ upload", spark(hist_u, graph), "", [rate("↑", up)], style={"name": "up"})
+            row("", "↑ upload", spark(hist_u, graph), "", [rate("↑", up)], style={"name": "up", "text": "up"})
 
         groups = self.groups()
         for i, (dev, lst) in enumerate(groups[:8]):
@@ -1428,20 +1428,36 @@ class Watch:
         return [amt("↓", sum(c["down"] for c in lst)), amt("↑", sum(c["up"] for c in lst)), rate("↓", sp[0]), rate("↑", sp[1])]
 
 
+FRAPPE = {"text": 189, "subtext": 188, "overlay": 103, "lavender": 147, "blue": 111, "peach": 216,
+          "green": 150, "yellow": 186, "red": 174, "crust": 235, "surface": 237}   # Catppuccin Frappé by its nearest 256-colour entries
+
+
 def _styles(curses):
-    styles = {"label": curses.A_BOLD, "device": curses.A_BOLD, "dim": curses.A_DIM, "value": 0, "sel": curses.A_REVERSE,
-              "bar": curses.A_REVERSE | curses.A_BOLD}
-    if curses.has_colors():
-        curses.start_color()
-        curses.use_default_colors()
-        for i, fg in ((1, curses.COLOR_CYAN), (2, curses.COLOR_GREEN), (3, curses.COLOR_YELLOW), (4, curses.COLOR_RED)):
-            curses.init_pair(i, fg, -1)
-        curses.init_pair(5, curses.COLOR_BLACK, curses.COLOR_GREEN)
-        styles.update(down=curses.color_pair(1), up=curses.color_pair(1), tunnel=curses.color_pair(2),
-                      direct=curses.color_pair(3), warn=curses.color_pair(4) | curses.A_BOLD,
-                      bar=curses.color_pair(5) | curses.A_BOLD)
-    else:
-        styles.update(down=0, up=0, tunnel=0, direct=0, warn=curses.A_BOLD)
+    """style → (attribute, attribute on the selected row): the Catppuccin Frappé palette, by the nearest
+    entries of the 256-colour palette — the terminal's own scheme may have painted them already. The
+    selection is a quiet grey band behind the row's own colours, not a reversal of them."""
+    if not curses.has_colors():
+        plain = {"label": curses.A_BOLD, "device": curses.A_BOLD, "dim": curses.A_DIM, "value": 0, "down": 0, "up": 0,
+                 "tunnel": 0, "direct": 0, "warn": curses.A_BOLD}
+        return {k: (v, v | curses.A_REVERSE) for k, v in plain.items()} | {"bar": (curses.A_REVERSE | curses.A_BOLD,) * 2}
+    curses.start_color()
+    curses.use_default_colors()
+    pairs = {}
+
+    def pair(fg, bg):
+        pairs.setdefault((fg, bg), len(pairs) + 1)
+        curses.init_pair(pairs[(fg, bg)], fg, bg)
+        return curses.color_pair(pairs[(fg, bg)])
+
+    def style(name, *extra):
+        e = extra[0] if extra else 0
+        return pair(FRAPPE[name], -1) | e, pair(FRAPPE[name], FRAPPE["surface"]) | e
+
+    styles = {"label": style("lavender", curses.A_BOLD), "device": style("text", curses.A_BOLD), "value": style("text"),
+              "dim": style("overlay"), "down": style("blue"), "up": style("peach"), "tunnel": style("green"),
+              "direct": style("yellow"), "warn": style("red", curses.A_BOLD)}
+    bar = pair(FRAPPE["crust"], FRAPPE["green"]) | curses.A_BOLD
+    styles["bar"] = (bar, bar)
     return styles
 
 
@@ -1464,7 +1480,8 @@ def _draw(scr, view, env, styles):
                 text = text[:max(0, limit - x)]
             try:
                 if text:
-                    scr.addstr(y, x, text, styles.get(style, 0) | (styles["sel"] if sel else 0))
+                    normal, selected = styles.get(style, (0, 0))
+                    scr.addstr(y, x, text, selected if sel else normal)
             except curses.error:
                 pass
             x += len(text)
