@@ -1329,9 +1329,10 @@ class Watch:
             out.append([s for s in segs if s[1]])
 
         if w >= 130:
-            cols = {"label": 6, "name": 24, "text": w - 98, "via": 9, "n1": 12, "n2": 12, "n3": 14, "n4": 14, "age": 7}
+            # age is wider than its values: the gap after the last rate column
+            cols = {"label": 6, "name": 24, "text": w - 101, "via": 9, "n1": 12, "n2": 12, "n3": 14, "n4": 14, "age": 10}
         else:
-            cols = {"label": 6, "name": 24, "text": max(12, w - 58), "via": 9, "n1": 12, "n2": 0, "n3": 0, "n4": 0, "age": 7}
+            cols = {"label": 6, "name": 24, "text": max(12, w - 61), "via": 9, "n1": 12, "n2": 0, "n3": 0, "n4": 0, "age": 10}
         keys = ("label", "name", "text", "via", "n1", "n2", "n3", "n4", "age")
 
         def row(label, name, text, via, nums, age="", style=None, fill=False):
