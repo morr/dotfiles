@@ -1062,6 +1062,11 @@ def duration(seconds):
     return f"{seconds // 86400}d{(seconds % 86400) // 3600:02d}h"
 
 
+def rate(arrow, n, unit="", width=12):
+    """`↓ 12.3 MB` right-aligned as one token, the arrow next to the digits"""
+    return f"{arrow} {human(n) + unit}".rjust(width)
+
+
 def spark(values, width):
     """one block per tick, the newest at the right, the tallest at full height"""
     values = list(values)[-width:] if width > 0 else []
@@ -1135,7 +1140,7 @@ class LogUsers:
     USER = re.compile(r"\[([\w-]+)\] inbound connection to (\S+)")
 
     def __init__(self, limit=20000):
-        self.src, self.map, self.order, self.limit = {}, {}, deque(), limit
+        self.src, self.map, self.by_src, self.order, self.limit = {}, {}, {}, deque(), limit
 
     def feed(self, lines):
         for line in lines:
@@ -1154,13 +1159,14 @@ class LogUsers:
             if u and cid in self.src:
                 ip, sport = self.src.pop(cid)
                 key = (ip, sport, u.group(2).rpartition(":")[2])
-                self.map[key] = u.group(1)
+                self.map[key] = self.by_src[(ip, sport)] = u.group(1)
                 self.order.append(key)
                 while len(self.order) > self.limit:
                     self.map.pop(self.order.popleft(), None)
 
     def get(self, ip, sport, dport):
-        return self.map.get((ip, sport, dport))
+        """the exact port pair first; then the source alone — a connection whose logged port differs"""
+        return self.map.get((ip, sport, dport)) or self.by_src.get((ip, sport))
 
 
 class Watch:
@@ -1327,7 +1333,7 @@ class Watch:
             else:
                 tail = f"  total {human(total)}"
             graph = max(0, w - len(label) - 14 - len(tail))
-            speed_rows.append([("down" if arrow == "↓" else "up", f"{arrow} {human(cur):>9}/s "),
+            speed_rows.append([("down" if arrow == "↓" else "up", f"{rate(arrow, cur, '/s')} "),
                                ("value", spark(hist, graph)), ("dim", tail)])
         block("SPEED ", speed_rows)
 
@@ -1340,7 +1346,7 @@ class Watch:
             segs = [("device", f"{dev[:22]:<22} "), ("dim", f"{self.source_of(lst)[:src_w]:<{src_w}} "),
                     ("value", f"{len(lst):>3} conn")]
             if wide_users:
-                segs += [("down", f"  ↓ {human(sp[0]):>9}/s "), ("up", f"  ↑ {human(sp[1]):>9}/s")]
+                segs += [("down", "  " + rate("↓", sp[0], "/s")), ("up", "  " + rate("↑", sp[1], "/s"))]
             user_rows.append(segs)
         if len(groups) > 8:
             user_rows.append([("dim", f"… and {len(groups) - 8} more")])
@@ -1368,7 +1374,7 @@ class Watch:
                 lst = payload
                 sp = self.speed_of(lst)
                 segs = [("dim", "▾ " if dev not in self.fold else "▸ "), ("device", f"{dev[:24]:<24} "),
-                        ("value", f"{len(lst):>3} conn  "), ("down", f"↓ {human(sp[0]):>9}/s  "), ("up", f"↑ {human(sp[1]):>9}/s")]
+                        ("value", f"{len(lst):>3} conn  "), ("down", rate("↓", sp[0], "/s") + "  "), ("up", rate("↑", sp[1], "/s"))]
                 if w >= 100:
                     segs.append(("dim", f"  {human(sum(c['down'] + c['up'] for c in lst))} total"))
             else:
@@ -1377,9 +1383,9 @@ class Watch:
                 segs = [("dim", ("├─ " if i < count - 1 else "└─ ")), ("value", time.strftime("%H:%M:%S", time.localtime(c["start"])) + "  "),
                         ("value", (c["host"] or c["ip"])[:dest_w].ljust(dest_w) + " "),
                         ("tunnel" if c["via"] != "direct" else "direct", f"{c['via']:<8} "),
-                        ("down", f"↓ {human(c['down']):>9} ")]
+                        ("down", rate("↓", c["down"], "", 11) + " ")]
                 if wide:
-                    segs += [("up", f"↑ {human(c['up']):>9} "), ("down", f"{human(sp[0]):>9}/s ")]
+                    segs += [("up", rate("↑", c["up"], "", 11) + " "), ("down", rate("↓", sp[0], "/s") + " ")]
                 segs.append(("dim", duration(now - c["start"])))
             line(*segs)
             if k + self.first == sel:
