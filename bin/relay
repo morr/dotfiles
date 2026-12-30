@@ -8,8 +8,9 @@
   relay selftest              own server + client instances on spare ports: exit IP, .ru and reddit
                               go direct, everything else through the tunnel, a bad UUID is logged with its source
   relay hairpin               from the LAN, reach the relay through the router's WAN address (what phones do at home)
-  relay who                   peers connected right now, grouped by IP, with operator and a ⚠ for strangers
-  relay log [N]               last N lines of the relay log (default 50), source addresses annotated
+  relay who [N]               devices seen in the last N minutes (default 5), by name — the UUID says who it is;
+                              ⚠ marks attempts without a valid user, with their source address
+  relay log [N]               last N lines of the log (default 50), one line per connection: device, to, via
   relay profile <device>        print the sing-box MT (iOS) client profile
   relay qr <device>             the same profile as an import QR code: served over HTTP on the LAN for 30 minutes
   relay qr stop                 stop that HTTP server earlier
@@ -670,57 +671,96 @@ def cmd_hairpin():
         say(f"hairpin FAILED (curl {rc}): {err[:200]}\n  — from the LAN the WAN address does not reach the relay; phones at home need a profile with 192.168.1.125")
 
 
-def cmd_who():
+ROUTER = "192.168.1.1"       # hairpin NAT: a home client hits the WAN address, the router puts its own address as the source
+
+
+def src_label(ip):
+    """name for a source without a valid user — the UUID names everyone else"""
+    if ip == ROUTER:
+        return "⚠ home, no user"
+    if ip == "127.0.0.1":
+        return "⚠ self-test (127.0.0.1)"
+    return "⚠ " + ip + (" (lan)" if ipaddress.ip_address(ip).is_private else "")
+
+
+def parse_log(n=None):
+    """Connections from the last n log lines (the whole log by default): one dict per connection id, in order;
+    plus the warnings that belong to no connection. Errors stay attached to their connection."""
+    with open(LOG_FILE, errors="replace") as f:
+        lines = f.readlines()[-n:] if n else f.readlines()
+    conns, order, errors = {}, [], []
+    for line in lines:
+        m = re.match(r"\S+ (\S+ \S+) (\w+) \[(\d+) \d+ms\] (.*)", line)     # +0300 2026-12-30 13:06:58 INFO [id 1ms] …
+        if not m:
+            continue
+        when, level, cid, msg = m.groups()
+        src = re.search(r"inbound connection from (\S+)", msg)
+        if src:
+            ts = time.mktime(time.strptime(when, "%Y-%m-%d %H:%M:%S"))
+            conns[cid] = {"when": when[11:], "ts": ts, "src": src.group(1), "ip": src.group(1).rsplit(":", 1)[0]}
+            order.append(cid)
+            continue
+        c = conns.get(cid)
+        if c is None:
+            if level in ("WARN", "ERROR"):
+                errors.append(f"{when[11:]}  {msg}")
+            continue
+        u = re.search(r"\[([\w-]+)\] inbound connection to (\S+)", msg)
+        if u:
+            c.update(user=u.group(1), dest=u.group(2))
+        elif "outbound connection to" in msg:
+            c["out"] = re.search(r"outbound/\w+\[([^\]]+)\]", msg).group(1)
+        elif level in ("WARN", "ERROR"):
+            # `connection: open connection to HOST using outbound/x[tag]: EOF` is how sing-box logs a closed
+            # long-lived connection — not a failure; the rest are real reasons
+            err = re.sub(r"^connection: open connection to \S+ using \S+: ", "", msg)
+            err = re.sub(r"^.*?: process connection from \S+: ", "", err)
+            if err != "EOF" and not err.endswith(": EOF"):
+                c["error"] = err
+    return [conns[cid] for cid in order], errors
+
+
+def public_note(ip, env):
+    """operator and RELAY_ALLOW verdict for a public source; empty for the router and LAN addresses"""
+    if ip == ROUTER or ipaddress.ip_address(ip).is_private:
+        return ""
+    e = geo(ip)
+    return f"{e.get('countryCode', '')} {operator(e)[:40]} {flag(e, env)}".strip()
+
+
+def cmd_who(minutes=5):
     env = load_env()
     port = int(env["RELAY_PORT"])
     pid = running_pid()
-    say(f"relay: {'running, pid ' + str(pid) if pid else 'not running'}; port {port}")
-    counts = peers(port)
-    if not counts:
-        say("no peers connected right now")
+    say(f"relay: {'running, pid ' + str(pid) if pid else 'not running'}; port {port}; {sum(peers(port).values())} open connection(s)")
+    conns, _ = parse_log(20000)
+    seen = [c for c in conns if c["ts"] >= time.time() - minutes * 60]
+    if not seen:
+        say(f"nothing in the log for the last {minutes} min")
         return
-    say(f"{len(counts)} peer(s), {sum(counts.values())} connection(s)")
-    say(f"{'ip':<22} {'conn':>4}  {'cc':<3} {'city':<16} {'operator / as':<44} note")
-    for ip, n in sorted(counts.items(), key=lambda kv: -kv[1]):
-        e = geo(ip)
-        city = (e.get("city") or "")[:16]
-        say(f"{ip:<22} {n:>4}  {e.get('countryCode', ''):<3} {city:<16} {operator(e)[:44]:<44} {flag(e, env)}")
+    groups = {}                                   # device name, or the source for attempts without a valid user
+    for c in seen:
+        key = c.get("user") or src_label(c["ip"])
+        g = groups.setdefault(key, {"n": 0, "last": c, "errors": set()})
+        g["n"], g["last"] = g["n"] + 1, c
+        if "error" in c:
+            g["errors"].add(c["error"][:100])
+    say(f"last {minutes} min: {len(groups)} peer(s), {len(seen)} connection(s)")
+    say(f"{'device':<22} {'conn':>4}  {'last':<8} note")
+    for key, g in sorted(groups.items(), key=lambda kv: -kv[1]["last"]["ts"]):
+        note = " ".join(filter(None, [public_note(g["last"]["ip"], env), ", ".join(sorted(g["errors"]))]))
+        say(f"{key:<22} {g['n']:>4}  {g['last']['when']:<8} {note}")
 
 
 def cmd_log(n):
-    """One line per connection — who, as which user, to where, via which outbound — then the other warnings."""
+    """One line per connection — which device, to where, via which outbound — then the other warnings."""
     env = load_env()
-    conns, order, errors = {}, [], []
-    for line in tail(LOG_FILE, n):
-        m = re.match(r"\S+ (\S+ \S+) (\w+) \[(\d+) \d+ms\] (.*)", line)     # +0300 2026-12-30 13:06:58 INFO [id 1ms] …
-        if not m:
-            say(line)
-            continue
-        when, level, cid, msg = m.groups()
-        when = when[11:]
-        c = conns.get(cid)
-        src = re.search(r"inbound connection from (\S+)", msg)
-        if src:
-            conns[cid] = {"when": when, "src": src.group(1)}
-            order.append(cid)
-        elif c is None:
-            if level in ("WARN", "ERROR"):
-                errors.append(f"{when}  {msg}")
-        elif "inbound connection to" in msg:
-            u = re.search(r"\[(\w+)\] inbound connection to (\S+)", msg)
-            if u:
-                c.update(user=u.group(1), dest=u.group(2))
-        elif "outbound connection to" in msg:
-            c["out"] = re.search(r"outbound/\w+\[([^\]]+)\]", msg).group(1)
-        elif level == "ERROR":
-            c["error"] = re.sub(r"^.*?: process connection from \S+: ", "", msg)
-    say(f"{'time':<8} {'from':<16} {'user':<7} {'to':<40} {'via':<10} operator")
-    for cid in order:
-        c = conns[cid]
-        ip = c["src"].rsplit(":", 1)[0]
+    conns, errors = parse_log(n)
+    say(f"{'time':<8} {'device':<24} {'to':<40} {'via':<10} note")
+    for c in conns:
         via = c.get("out") or ("REFUSED" if "error" in c else "?")
-        note = f"   {c['error']}" if "error" in c else ""
-        say(f"{c['when']:<8} {ip:<16} {c.get('user', ''):<7} {c.get('dest', '?'):<40} {via:<10} {operator(geo(ip))}{note}")
+        note = " ".join(filter(None, [public_note(c["ip"], env) if not c.get("user") else "", c.get("error", "")]))
+        say(f"{c['when']:<8} {c.get('user') or src_label(c['ip']):<24} {c.get('dest', '?'):<40} {via:<10} {note}")
     if errors:
         say("warnings and errors:")
         say("\n".join(errors))
@@ -735,7 +775,7 @@ def cmd_geo(ips):
 
 COMMANDS = {"init": lambda a: cmd_init(), "check": lambda a: cmd_check(), "up": lambda a: cmd_up(), "down": lambda a: cmd_down(),
             "status": lambda a: cmd_status(), "selftest": lambda a: cmd_selftest(), "hairpin": lambda a: cmd_hairpin(),
-            "who": lambda a: cmd_who(), "log": lambda a: cmd_log(int(a[0]) if a else 50),
+            "who": lambda a: cmd_who(int(a[0]) if a else 5), "log": lambda a: cmd_log(int(a[0]) if a else 50),
             "profile": lambda a: cmd_profile(a[0] if a else ""), "qr": lambda a: cmd_qr(a[0] if a else ""), "add": lambda a: cmd_add(a[0] if a else ""), "remove": lambda a: cmd_remove(a[0] if a else ""),
             "rotate": lambda a: cmd_rotate(a[0] if a else ""),
             "geo": lambda a: cmd_geo(a) if a else die("usage: relay geo IP...")}
