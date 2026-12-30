@@ -8,8 +8,9 @@
   relay selftest              own server + client instances on spare ports: exit IP, .ru and reddit
                               go direct, everything else through the tunnel, a bad UUID is logged with its source
   relay hairpin               from the LAN, reach the relay through the router's WAN address (what phones do at home)
-  relay who [N]               devices seen in the last N minutes (default 5): by name, with the source address,
-                              geo and operator; a device at home shows as "home" until the router is asked
+  relay who [N]               devices seen in the last N minutes (default 5): by name, with the source address —
+                              geo and operator for a public one, the LAN address and the router's name for one at
+                              home (the router's NAT table; needs KEENETIC_PASSWORD in relay.env)
   relay log [N]               last N lines of the log (default 50), one line per connection: device, from, to, via
   relay profile <device>        print the sing-box MT (iOS) client profile
   relay qr <device>             the same profile as an import QR code: served over HTTP on the LAN for 30 minutes
@@ -24,6 +25,8 @@
 Files: dotfiles/sing-box/relay.json.tmpl (committed), dotfiles/secrets/relay.env (keys, git-ignored);
 runtime in ~/Library/Caches/relay (rendered config, pid, rule-set cache); log ~/Library/Logs/relay/sing-box.log.
 """
+import hashlib
+import http.cookiejar
 import ipaddress
 import json
 import os
@@ -33,6 +36,7 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -714,20 +718,126 @@ ROUTER = "192.168.1.1"       # hairpin NAT: a home client hits the WAN address, 
 
 def src_label(ip):
     """the source as the Mac sees it: a public address speaks for itself, the router's own address means a
-    client at home (hairpin NAT) — relay who resolves those through the router's NAT table"""
+    client at home (hairpin NAT) until the router's NAT table has told whose it is"""
     if ip == ROUTER:
         return "home"
     if ip == "127.0.0.1":
         return "self-test"
-    return ip + (" (lan)" if ipaddress.ip_address(ip).is_private else "")
+    return ip
+
+
+def is_public(ip):
+    if ip in (ROUTER, "127.0.0.1") or not ip:
+        return False
+    try:
+        return not ipaddress.ip_address(ip).is_private
+    except ValueError:                                 # a label like "home" stands for an address nobody named
+        return False
 
 
 def source_note(ip, env):
     """geo and the RELAY_ALLOW verdict for a public source, empty otherwise"""
-    if ip == ROUTER or ipaddress.ip_address(ip).is_private:
+    if not is_public(ip):
         return ""
     e = geo(ip)
     return f"{e.get('countryCode', '')} {e.get('city', '')[:14]} {operator(e)[:36]} {flag(e, env)}".strip()
+
+
+_ROUTER = {}
+
+
+def router_session():
+    """The Keenetic web API, logged in the way its own page does: GET /auth hands a challenge, the password
+    goes back as sha256(challenge + md5(login:realm:password)), both lowercase; the opener keeps the cookie.
+    None without KEENETIC_PASSWORD in relay.env or when the router refuses."""
+    if "op" in _ROUTER:
+        return _ROUTER["op"]
+    env = load_env()
+    _ROUTER["op"] = None
+    host = env.get("KEENETIC_HOST", ROUTER)
+    login, pw = env.get("KEENETIC_LOGIN", "admin"), env.get("KEENETIC_PASSWORD")
+    if not pw:
+        return None
+    _ROUTER["host"] = host
+    op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()), urllib.request.ProxyHandler({}))
+
+    def call(req):
+        try:
+            r = op.open(req, timeout=5)
+            return r.status, dict(r.headers)
+        except urllib.error.HTTPError as e:
+            return e.code, dict(e.headers)
+    st, h = call(urllib.request.Request(f"http://{host}/auth"))
+    wa = h.get("WWW-Authenticate", "")
+    chal, realm = re.search(r'challenge="([^"]+)"', wa), re.search(r'realm="([^"]+)"', wa)
+    if not (chal and realm):
+        return None
+    chal, realm = chal.group(1), realm.group(1)
+    md5 = hashlib.md5(f"{login}:{realm}:{pw}".encode()).hexdigest()
+    hashed = hashlib.sha256((chal + md5).encode()).hexdigest()
+    req = urllib.request.Request(f"http://{host}/auth", data=json.dumps({"login": login, "password": hashed}).encode(),
+                                 headers={"Content-Type": "application/json"})
+    st, h = call(req)
+    _ROUTER["op"] = op if st == 200 else None
+    return _ROUTER["op"]
+
+
+def router_get(path):
+    op = router_session()
+    if not op:
+        return None
+    try:
+        with op.open(f"http://{_ROUTER['host']}/rci/{path}", timeout=5) as r:
+            return json.loads(r.read())
+    except (OSError, ValueError):
+        return None
+
+
+def live_router_ports(port):
+    """source ports of the established connections the relay has from the router right now"""
+    out = subprocess.run(["netstat", "-an", "-p", "tcp"], capture_output=True, text=True).stdout
+    ports = set()
+    for line in out.splitlines():
+        f = line.split()
+        if len(f) >= 6 and f[0] in ("tcp4", "tcp6") and f[5] == "ESTABLISHED" and f[3].endswith(f".{port}"):
+            remote = f[4].rsplit(".", 1)
+            if remote[0] == ROUTER:
+                ports.add(int(remote[1]))
+    return ports
+
+
+def resolve_sources(conns):
+    """Name the LAN address behind the router's for home connections: the router's NAT table keeps the port,
+    so 192.168.1.1:<port> ↔ <device>:<port>. The table is a snapshot, so only the ports of the connections
+    still open are trusted; the rest stay unnamed. Fills c['real'], returns {lan ip: host name}."""
+    if not any(c["ip"] == ROUTER for c in conns):
+        return {}
+    me = lan_ip()
+    live = live_router_ports(int(load_env()["RELAY_PORT"]))
+    ports = {}
+    for e in router_get("show/ip/nat") or []:
+        if e.get("protocol") == "TCP" and e.get("src-out") == me and e.get("dst-out") == ROUTER:
+            ports[int(e["dport-out"])] = e["src"]          # the reply direction: relay → router:<kept port>
+    hosts = {}
+    for h in router_get("show/ip/hotspot/host") or []:
+        name = h.get("hostname") or (h.get("name") or "").split(" - ")[0]
+        if h.get("ip") and name:
+            hosts[h["ip"]] = name
+    for c in conns:
+        real = None
+        if c["ip"] == ROUTER:
+            try:
+                p = int(c["src"].rsplit(":", 1)[1])
+                real = ports.get(p) if p in live else None
+            except ValueError:
+                real = None
+        c["real"] = real if c["ip"] == ROUTER else c["ip"]
+    return hosts
+
+
+def host_label(ip, hosts):
+    """the router's name for a LAN address; what the public ones get is the geo columns instead"""
+    return hosts.get(ip, "") if ip and not is_public(ip) else ""
 
 
 def parse_log(n=None):
@@ -771,6 +881,12 @@ def public_note(ip, env):
     return source_note(ip, env)
 
 
+def stranger_label(c):
+    """a connection without a user: a refused one is a stranger (⚠), one still shaking hands just unfinished"""
+    src = c.get("real") or src_label(c["ip"])
+    return ("⚠ " if "error" in c else "… ") + src
+
+
 def cmd_who(minutes=5):
     env = load_env()
     port = int(env["RELAY_PORT"])
@@ -781,34 +897,46 @@ def cmd_who(minutes=5):
     if not seen:
         say(f"nothing in the log for the last {minutes} min")
         return
+    hosts = resolve_sources(seen)
     groups = {}                                   # device name, or the source for attempts without a valid user
     for c in seen:
-        key = c.get("user") or "⚠ " + src_label(c["ip"])
+        key = c.get("user") or stranger_label(c)
         g = groups.setdefault(key, {"n": 0, "last": c, "src": {}, "errors": set()})
         g["n"], g["last"] = g["n"] + 1, c
-        g["src"][c["ip"]] = g["src"].get(c["ip"], 0) + 1
+        s = c.get("real") or src_label(c["ip"])
+        g["src"][s] = g["src"].get(s, 0) + 1
         if "error" in c:
             g["errors"].add(c["error"][:100])
     say(f"last {minutes} min: {len(groups)} peer(s), {len(seen)} connection(s)")
-    say(f"{'device':<16} {'conn':>4}  {'last':<8} {'from':<16} {'cc':<3} {'city':<14} {'operator / as':<36} note")
+    say(f"{'device':<16} {'conn':>4}  {'last':<8} {'from':<16} {'host':<18} {'cc':<3} {'city':<14} {'operator / as':<36} note")
+    unresolved = False
     for key, g in sorted(groups.items(), key=lambda kv: -kv[1]["last"]["ts"]):
-        # several sources: the one with most connections names the row, the rest are listed in the note
-        ips = sorted(g["src"], key=lambda ip: -g["src"][ip])
-        ip = ips[0]
-        e = {} if ip == ROUTER or ipaddress.ip_address(ip).is_private else geo(ip)
-        note = " ".join(filter(None, [flag(e, env) if e else "", "+ " + ", ".join(src_label(i) for i in ips[1:]), ", ".join(sorted(g["errors"]))]))
-        say(f"{key:<16} {g['n']:>4}  {g['last']['when']:<8} {src_label(ip):<16} {e.get('countryCode', ''):<3} {(e.get('city') or '')[:14]:<14} {operator(e)[:36]:<36} {note}")
+        # the named sources come first, the ones the router no longer remembers last
+        srcs = sorted(g["src"], key=lambda s: (s == "home", -g["src"][s]))
+        main = srcs[0]
+        unresolved = unresolved or main == "home"
+        e = geo(main) if is_public(main) else {}
+        others = ", ".join(f"{g['src'][s]} {'home' if s == 'home' else s + ' ' + host_label(s, hosts)}".strip() for s in srcs[1:])
+        note = " ".join(filter(None, [flag(e, env) if e else "",
+                                        "+ " + others if others else "",
+                                        ", ".join(sorted(g["errors"]))]))
+        say(f"{key:<16} {g['n']:>4}  {g['last']['when']:<8} {main:<16} {host_label(main, hosts)[:18]:<18} "
+            f"{e.get('countryCode', ''):<3} {(e.get('city') or '')[:14]:<14} {operator(e)[:36]:<36} {note}")
+    if unresolved and not router_session():
+        say("home = the router replaced the client's address; set KEENETIC_PASSWORD in secrets/relay.env to name it")
 
 
 def cmd_log(n):
     """One line per connection — which device, from where, to where, via which outbound — then the other warnings."""
     env = load_env()
     conns, errors = parse_log(n)
-    say(f"{'time':<8} {'device':<16} {'from':<16} {'to':<40} {'via':<10} note")
+    hosts = resolve_sources(conns)
+    say(f"{'time':<8} {'device':<16} {'from':<16} {'host':<18} {'to':<40} {'via':<10} note")
     for c in conns:
         via = c.get("out") or ("REFUSED" if "error" in c else "?")
-        note = " ".join(filter(None, [public_note(c["ip"], env) if not c.get("user") else "", c.get("error", "")]))
-        say(f"{c['when']:<8} {c.get('user') or '⚠ ' + src_label(c['ip']):<16} {src_label(c['ip']):<16} {c.get('dest', '?'):<40} {via:<10} {note}")
+        src = c.get("real") or src_label(c["ip"])
+        note = " ".join(filter(None, [public_note(src, env) if not c.get("user") else "", c.get("error", "")]))
+        say(f"{c['when']:<8} {c.get('user') or stranger_label(c):<16} {src:<16} {host_label(src, hosts)[:18]:<18} {c.get('dest', '?'):<40} {via:<10} {note}")
     if errors:
         say("warnings and errors:")
         say("\n".join(errors))
