@@ -1351,7 +1351,7 @@ class Watch:
                 if key in ("label", "name", "text", "via"):
                     s = s[:width].ljust(width)
                 else:
-                    s = (" " + s).rjust(width) if s else ""
+                    s = (" " + s).rjust(width)                    # an empty number still holds its column
                 segs.append((style.get(key, default), s))
             if fill and segs:
                 style_, last = segs[-1]
@@ -1518,7 +1518,7 @@ def cmd_conns():
         view.tick()
     view.resolve_sources()
     w = shutil.get_terminal_size((80, 24) if sys.stdout.isatty() else (160, 50)).columns
-    say("\n".join("".join(t for _, t in segs) for segs in view.frame(w, 10_000, relay_info(env))))
+    say("\n".join("".join(t for _, t in segs).rstrip() for segs in view.frame(w, 10_000, relay_info(env))))
 
 
 def cmd_watch():
