@@ -96,6 +96,9 @@ targets the wired address `.125`; the Mac's Wi-Fi is `.81` and nothing points at
   the two on (source ip, source port, destination port) — unique because the Keenetic's hairpin NAT keeps
   the client's own port. Speeds are the counters' deltas between polls, one a second. The entrance has no
   UUID at all: its connections come from `127.0.0.1`, and that address is the device, `mac-studio`.
+  An app opens several connections to one host (Chrome, Apple's services), and a tree that lists each reads
+  as a bug — so the view merges the connections of one device to one destination into a line, `×N`, bytes and
+  speeds added, the newest one's time shown; `m` lists them apart, and the header's count stays the real one.
 - **KeeneticOS 4.3 web API.** `GET /auth` hands a challenge; the password goes back as
   `sha256(challenge + md5(login:realm:password))`, both lowercase. `/rci/<cli path>` reads with GET, changes
   with a POST of a flat JSON object — token arrays and nested trees are rejected. `show ip nat` is a

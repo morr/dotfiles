@@ -5,7 +5,8 @@
 `mixed` entrance (RELAY_MIXED_PORT, the system proxy of macOS) and meets the same rules as the phones.
 
   relay                       the live view, a full screen like htop: speed graph, active devices, and the
-                              connections as a tree — a device over its connections; q quits. On a pipe: one frame
+                              connections as a tree — a device over the places it talks to, connections to one address
+                              on one line (`m` apart); q quits. On a pipe: one frame
   relay conns                 one frame of the live view as plain text
   relay init                  create secrets/relay.env with fresh keys (keeps an existing file)
   relay check                 render the server config and run `sing-box check`
@@ -1235,7 +1236,7 @@ class Watch:
         self.totals = (0, 0)
         self.prev, self.prev_total, self.last_tick = {}, None, None
         self.error = None
-        self.fold, self.hide_direct, self.sort, self.sel, self.first = set(), False, 0, 0, 0
+        self.fold, self.hide_direct, self.each, self.sort, self.sel, self.first = set(), False, False, 0, 0, 0
         self.sel_lines, self.band_lines = set(), set()      # the selected row; the device rows, drawn on their own band
         self.interval = 1.0
         self.home_host, self.geo_note = {}, {}
@@ -1278,7 +1279,7 @@ class Watch:
             conn = {"id": cid, "user": user, "dev": self.names.get(user, user) if user else "…", "host": m.get("host", ""),
                     "ip": m.get("destinationIP", ""), "port": dport, "via": chains[0] if chains else "?",
                     "down": int(c.get("download", 0)), "up": int(c.get("upload", 0)), "start": start,
-                    "sip": sip, "sport": sport}
+                    "sip": sip, "sport": sport, "ids": [cid], "count": 1}
             p = self.prev.get(cid)
             conns[cid] = conn
             speed[cid] = ((max(0, conn["down"] - p[0]) / dt, max(0, conn["up"] - p[1]) / dt) if p else (0.0, 0.0))
@@ -1287,17 +1288,35 @@ class Watch:
         return True
 
     def groups(self):
-        """the tree before folding: device → its connections, both in the order of the current sort"""
+        """the tree before folding: device → its destinations, both in the order of the current sort. Connections
+        to one destination from one device are one line — an app opens several to the same host, and a list that
+        repeats the host reads as a bug; their bytes and speeds are added, the newest one's time is shown. `each`
+        keeps them apart"""
         g = {}
         for c in self.conns.values():
             if self.hide_direct and c["via"] == "direct":
                 continue
             g.setdefault(c["dev"], []).append(c)
+        if not self.each:
+            for dev, lst in g.items():
+                merged = {}
+                for c in lst:
+                    k = (c["host"], c["ip"], c["port"], c["via"])
+                    m = merged.get(k)
+                    if m is None:
+                        merged[k] = dict(c)
+                    else:
+                        m["down"] += c["down"]
+                        m["up"] += c["up"]
+                        m["start"] = max(m["start"], c["start"])
+                        m["ids"] += c["ids"]
+                        m["count"] += 1
+                g[dev] = list(merged.values())
         for lst in g.values():
             if self.sort == 1:
                 lst.sort(key=lambda c: -c["down"])
             elif self.sort == 2:
-                lst.sort(key=lambda c: -self.speed[c["id"]][0])
+                lst.sort(key=lambda c: -self.speed_of_conn(c)[0])
             elif self.sort == 3:
                 lst.sort(key=lambda c: (c["host"] or c["ip"], c["port"]))
             else:
@@ -1319,8 +1338,11 @@ class Watch:
                 out += [("conn", dev, (c, i, len(lst))) for i, c in enumerate(lst)]
         return out
 
+    def speed_of_conn(self, c):
+        return (sum(self.speed[i][0] for i in c["ids"]), sum(self.speed[i][1] for i in c["ids"]))
+
     def speed_of(self, lst):
-        return (sum(self.speed[c["id"]][0] for c in lst), sum(self.speed[c["id"]][1] for c in lst))
+        return (sum(self.speed_of_conn(c)[0] for c in lst), sum(self.speed_of_conn(c)[1] for c in lst))
 
     def source_of(self, lst):
         """where a device's connections come from: home (the router's hairpin), a public address with geo,
@@ -1432,10 +1454,10 @@ class Watch:
             row("USERS ", "", "none", "", [])
 
         line()
-        n = sum(len(lst) for _, lst in groups)
+        n = sum(c["count"] for _, lst in groups for c in lst)
         line(("label", "CONNECTIONS "), ("value", str(n)),
              ("dim", f" · ↓ {human(sum(c['down'] for lst in (l for _, l in groups) for c in lst))} · by {SORTS[self.sort]}"
-                     + (" · direct hidden" if self.hide_direct else "") + f" · every {self.interval:.0f}s"))
+                     + (" · each connection" if self.each else "") + (" · direct hidden" if self.hide_direct else "") + f" · every {self.interval:.0f}s"))
         bar = {k: "bar" for k in keys}                                   # the columns' names, as htop's header bar
         nums = ["↓ total", "↑ total", "↓ rate", "↑ rate"] if wide else ["↓"]
         row("", "device / time", "source / destination" if wide else "destination", "via/conns" if wide else "via", nums, "age", style=bar, fill=True)
@@ -1452,16 +1474,17 @@ class Watch:
         self.sel_lines, self.band_lines = set(), set()
         for k, (kind, dev, payload) in enumerate(shown):
             if kind == "device":
-                row("▾ " if dev not in self.fold else "▸ ", dev, self.source_of(payload), f"{len(payload)} conn", self.nums(payload, wide),
+                row("▾ " if dev not in self.fold else "▸ ", dev, self.source_of(payload), f"{sum(c['count'] for c in payload)} conn", self.nums(payload, wide),
                     style={"name": "device"})
                 self.band_lines.add(len(out) - 1)
             else:
                 c, i, count = payload
-                sp = self.speed[c["id"]]
+                sp = self.speed_of_conn(c)
                 nums = ([amt("↓", c["down"]), amt("↑", c["up"]), rate("↓", sp[0]), rate("↑", sp[1])] if wide
                         else [amt("↓", c["down"])])
+                dest = f"{c['host'] or c['ip']}:{c['port']}" + (f" ×{c['count']}" if c["count"] > 1 else "")
                 row("├─ " if i < count - 1 else "└─ ", time.strftime("%H:%M:%S", time.localtime(c["start"])),
-                    f"{c['host'] or c['ip']}:{c['port']}", c["via"], nums, duration(now - c["start"]),
+                dest, c["via"], nums, duration(now - c["start"]),
                     style={"via": "direct" if c["via"] == "direct" else "tunnel"})
             if k + self.first == sel:
                 self.sel_lines.add(len(out) - 1)
@@ -1566,6 +1589,8 @@ def _watch_loop(scr, view, env):
                 view.fold ^= {rows[view.sel][1]}
         elif key == ord("d"):
             view.hide_direct = not view.hide_direct
+        elif key == ord("m"):
+            view.each = not view.each
         elif key == ord("s"):
             view.sort = (view.sort + 1) % len(SORTS)
         elif key in (ord("+"), ord("=")):
