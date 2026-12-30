@@ -1,9 +1,11 @@
 .DS_Store
 nvim/telescope_history.sqlite3
 iterm2_venv
-.proxy_url.secret
+# Keys and credentials live in secrets/ (never committed)
+/secrets/
+# The old locations of the files now in secrets/ stay ignored, so a stray copy is never staged
+.proxy_url*.secret
+sing-box/relay.env
 .google_client.secret
 .google_service_account.secret.json
-.proxy_url*.secret
 .zai_api_key.secret
-sing-box/relay.env

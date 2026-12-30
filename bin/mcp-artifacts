@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # MCP-сервер хранилища артефактов (github.com/morr/artifacts).
-# Токен не коммитится: лежит в ~/.artifacts_token.secret (тот же секрет — в
+# Токен не коммитится: лежит в secrets/artifacts-token (тот же секрет — в
 # ~/develop/work/minisklad-artifacts/.kamal/secrets), сервер до деплоя может
 # быть недоступен — MCP отвечает ошибкой только при вызове инструментов.
 set -euo pipefail
 
 : "${ARTIFACTS_BASE_URL:=https://artifacts.spacehubstore.com}"
-TOKEN_FILE="${ARTIFACTS_TOKEN_FILE:-$HOME/.artifacts_token.secret}"
+TOKEN_FILE="${ARTIFACTS_TOKEN_FILE:-$HOME/dotfiles/secrets/artifacts-token}"
 MCP_JS="${ARTIFACTS_MCP_JS:-$HOME/develop/work/artifacts/mcp/dist/index.js}"
 
 if [ ! -f "$TOKEN_FILE" ]; then
@@ -22,7 +22,7 @@ fi
 # прокси proxy-5 (тот же, что и в обёртке Sentry MCP). undici (встроенный fetch
 # ноды) читает HTTPS_PROXY только при NODE_USE_ENV_PROXY=1, поэтому одной
 # переменной окружения недостаточно.
-PROXY_URL="$(cat "$HOME/dotfiles/.proxy_url-5.secret" 2>/dev/null || true)"
+PROXY_URL="$(cat "$HOME/dotfiles/secrets/proxy_url-5" 2>/dev/null || true)"
 if [ -n "$PROXY_URL" ]; then
   export HTTPS_PROXY="$PROXY_URL"
   export HTTP_PROXY="$PROXY_URL"

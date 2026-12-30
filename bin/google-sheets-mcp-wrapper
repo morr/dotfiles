@@ -1,7 +1,7 @@
 #!/bin/bash
 # Generates a Google access token from service account key and runs google-sheets-mcp
 
-SA_KEY=~/dotfiles/.google_service_account.secret.json
+SA_KEY=~/dotfiles/secrets/google-service-account.json
 
 # Build JWT header and claims
 HEADER=$(printf '{"alg":"RS256","typ":"JWT"}' | openssl base64 -e -A | tr '+/' '-_' | tr -d '=')

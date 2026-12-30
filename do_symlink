@@ -20,6 +20,7 @@ files = %w[
   .pi/agent/extensions
   .pi/agent/agents
   .pi/agent/npm/package.json
+  .pi/agent/web-search.json
   .mcp.json
   .agents/mcp.json
   .oh-my-zsh/custom/completions/_cargo
@@ -100,6 +101,6 @@ symlink("#{current_dir}/.agents/references", "#{Dir.home}/.agents/references")
 
 conf = '.gnupg/gpg.conf'
 symlink("#{current_dir}/#{conf}", "#{Dir.home}/#{conf}")
-puts 'dont forget to write passphrase to /Users/morr/.gnupg/passphrase'
+puts 'dont forget to write passphrase to /Users/morr/dotfiles/secrets/gpg-passphrase'
 
 puts 'done!'

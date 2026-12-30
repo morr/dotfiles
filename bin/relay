@@ -2,7 +2,7 @@
 """relay — proxy relay for iPhone/iPad: sing-box (VLESS + Reality) on this Mac → socks 127.0.0.1:5555
 (the launchd ssh tunnel to Frankfurt). Started by hand; lives under `caffeinate` exactly as long as it runs.
 
-  relay init                  create sing-box/relay.env with fresh keys (keeps an existing file)
+  relay init                  create secrets/relay.env with fresh keys (keeps an existing file)
   relay check                 render the server config and run `sing-box check`
   relay up / down / status    start / stop / show the relay
   relay selftest              own server + client instances on spare ports: exit IP, .ru and reddit
@@ -18,7 +18,7 @@
   relay rotate <device>        new UUID for the device (then `relay down && relay up`, new profile)
   relay geo IP...             cached geo lookup
 
-Files: dotfiles/sing-box/relay.json.tmpl (committed), dotfiles/sing-box/relay.env (keys, git-ignored);
+Files: dotfiles/sing-box/relay.json.tmpl (committed), dotfiles/secrets/relay.env (keys, git-ignored);
 runtime in ~/Library/Caches/relay (rendered config, pid, rule-set cache); log ~/Library/Logs/relay/sing-box.log.
 """
 import ipaddress
@@ -37,7 +37,7 @@ from pathlib import Path
 DOTFILES = Path(__file__).resolve().parent.parent
 CONF_DIR = DOTFILES / "sing-box"
 TEMPLATE = CONF_DIR / "relay.json.tmpl"
-ENV_FILE = CONF_DIR / "relay.env"
+ENV_FILE = DOTFILES / "secrets" / "relay.env"
 RUNTIME = Path.home() / "Library" / "Caches" / "relay"
 LOG_FILE = Path.home() / "Library" / "Logs" / "relay" / "sing-box.log"
 CACHE_DB = RUNTIME / "cache.db"
@@ -464,7 +464,7 @@ def build_profile(env, device):
     need_secrets(env)
     if not env.get(key):
         die(f"no {key} in {ENV_FILE} — add the device: relay add {device}")
-    server = env.get("RELAY_SERVER") or die("RELAY_SERVER is not set in sing-box/relay.env — the address the phones connect to")
+    server = env.get("RELAY_SERVER") or die("RELAY_SERVER is not set in secrets/relay.env — the address the phones connect to")
     profile = client_profile(env, env[key], server, int(env["RELAY_PUBLIC_PORT"]))
     tmp = RUNTIME / f"profile-{device}.json"
     tmp.parent.mkdir(parents=True, exist_ok=True)
@@ -660,7 +660,7 @@ def cmd_selftest():
 
 def cmd_hairpin():
     env = load_env()
-    sni, server = env["RELAY_SERVER_NAME"], env.get("RELAY_SERVER") or die("RELAY_SERVER is not set in sing-box/relay.env")
+    sni, server = env["RELAY_SERVER_NAME"], env.get("RELAY_SERVER") or die("RELAY_SERVER is not set in secrets/relay.env")
     if not running_pid():
         say("relay: not running — start it first (relay up), the test needs something behind the forward")
     rc, code, err = curl("-k", "--resolve", f"{sni}:443:{server}", f"https://{sni}/")
