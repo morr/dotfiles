@@ -1372,10 +1372,10 @@ class Watch:
             out.append([s for s in segs if s[1]])
 
         if w >= 130:
-            # age is wider than its values: the gap after the last rate column
-            cols = {"label": 6, "name": 24, "text": w - 101, "via": 9, "n1": 12, "n2": 12, "n3": 14, "n4": 14, "age": 10}
+            # the rate columns are 16: `peak 999.9 MB/s` with its leading space is the widest value they hold
+            cols = {"label": 6, "name": 24, "text": w - 105, "via": 9, "n1": 12, "n2": 12, "n3": 16, "n4": 16, "age": 10}
         else:
-            cols = {"label": 6, "name": 24, "text": max(12, w - 61), "via": 9, "n1": 12, "n2": 0, "n3": 0, "n4": 0, "age": 10}
+            cols = {"label": 6, "name": 24, "text": max(12, w - 63), "via": 9, "n1": 14, "n2": 0, "n3": 0, "n4": 0, "age": 10}
         keys = ("label", "name", "text", "via", "n1", "n2", "n3", "n4", "age")
 
         def row(label, name, text, via, nums, age="", style=None, fill=False):
@@ -1392,9 +1392,12 @@ class Watch:
                     continue
                 s = s or ""
                 if key in ("label", "name", "text", "via"):
+                    if key == "text" and len(s) > width > 1:
+                        s = s[:width - 1] + "…"             # a cut address says so
                     s = s[:width].ljust(width)
                 else:
-                    s = (" " + s).rjust(width)                    # an empty number still holds its column
+                    s = (" " + s if len(s) < width else s).rjust(width)   # an empty number still holds its column,
+                    # and a value that fills it drops its margin rather than pushing the next column
                 segs.append((style.get(key, default), s))
             if fill and segs:
                 style_, last = segs[-1]
@@ -1521,7 +1524,8 @@ def _draw(scr, view, env, styles):
         x = 0
         sel = y in view.sel_lines
         variant = 2 if sel else 1 if y in view.band_lines else 0
-        limit = w - 1 if y == h - 1 else w                  # the very last cell of the screen cannot be written
+        limit = w - 1                                       # the last column left alone: a line written to the
+        # very edge leaves the terminal ready to wrap, and the next line starts one row lower
         for style, text in segs:
             if x + len(text) >= limit:
                 text = text[:max(0, limit - x)]
