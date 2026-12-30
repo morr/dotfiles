@@ -136,7 +136,7 @@ esac
 reason="Load the document first — it carries rules this session needs, and it is not loaded. Read $paths$own, then try again."
 case " $missing " in
   *" relay "*)
-    reason="$reason The relay's files are read and changed through its map: what the change keeps true is written there."
+    reason="$reason The relay's files are read and changed through its map: what the change keeps true is written there. Once it is made, update the map where it describes what you changed."
     ;;
   *" pi-setup "*)
     reason="$reason The change touches the pi setup: $(printf '%s' "$areas" | tr '\n' ',' | sed 's/,$//'). Once it is made, update pi-setup where it describes what you changed."

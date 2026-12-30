@@ -7,6 +7,7 @@ description: How the home proxy relay for the phones and the MacBook is built an
 
 The runbook with every command is `sing-box/README.md`; the usage text is the docstring of `bin/relay`.
 What they cannot say — why it is built this way, what must stay true, where it bites — is here.
+A change that moves a decision, an invariant or a trap edits this file too.
 
 ## What it is for
 
