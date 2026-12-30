@@ -329,6 +329,21 @@ if [[ -n "$ITERM_SESSION_ID" ]]; then
 fi
 
 #-------------------------------------------------------------------------------
+# WezTerm: the working directory of the pane (OSC 7)
+#-------------------------------------------------------------------------------
+# WezTerm learns where the shell is from this sequence, and ~/.wezterm.lua saves it with the
+# layout, so a tab restored after a restart reopens where the shell was. The characters a URL
+# reads — `%`, `#`, `?` — are encoded by hand; the rest of a path goes into it as is.
+if [ -n "$WEZTERM_PANE" ]; then
+  _wezterm_cwd() {
+    local p="${PWD//\%/%25}"; p="${p//\#/%23}"; p="${p//\?/%3F}"
+    printf '\e]7;file://%s%s\a' "$HOST" "$p"
+  }
+  autoload -U add-zsh-hook
+  add-zsh-hook precmd _wezterm_cwd
+fi
+
+#-------------------------------------------------------------------------------
 # background colors
 #-------------------------------------------------------------------------------
 # if [[ -n "$ITERM_SESSION_ID" ]]; then

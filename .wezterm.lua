@@ -524,5 +524,361 @@ table.insert(config.keys, {
   action = wezterm.action.SendString("\x1f"),
 })
 
+-- Saved layout and pi sessions, restored on the next launch (Cmd+Q, then a new WezTerm).
+--
+-- The layout is written to a JSON file as it changes: every pane's working directory and place in
+-- its tab, the active tab and pane, the window's size, and the resume command of the pi session
+-- running in the pane. The command comes from ~/.pi/agent/extensions/session-resume.ts as the
+-- `pi_resume` user var — the `pi-bolt --session <id>` pi itself prints on exit — and the extension
+-- keeps it only while pi runs: it clears the var when the user quits pi and leaves it when the
+-- terminal kills pi, which is when it is needed. This build has no `gui-exit` event, so the file
+-- is rewritten as the layout changes — on every `pi_resume` change and once a second from
+-- `update-status`, with a two-second timer as the fallback — and only when the snapshot differs
+-- from what the file holds.
+--
+-- On `gui-startup` the windows come back in their order: each tab with its splits and active pane,
+-- the active tab selected, the window's size and fullscreen state, and `cd <dir> && pi-bolt --session
+-- <id>` typed into the panes that ran pi. Which desktop (Space) a window was on is the system's to
+-- place, not WezTerm's: the windows open on the current one.
+local SESSIONS_FILE = os.getenv("WEZTERM_SESSIONS_FILE") -- a second instance under test keeps its own
+  or wezterm.home_dir .. "/.local/share/wezterm/sessions.json"
+local SESSIONS_DIR = SESSIONS_FILE:match("^(.*)/[^/]*$")
+local RESUME_VAR = "pi_resume"
+local SAVE_INTERVAL_SECONDS = 2
+-- A resume command may run pi under either of its two executables on this machine, and nothing else.
+local TRUSTED_PROGRAMS = { pi = true, ["pi-bolt"] = true }
+
+local function log(message)
+  wezterm.log_info("sessions: " .. message)
+end
+
+-- The resume command of the pi session in the pane, or nil: none, or one not trusted. The command
+-- is typed into a shell, so its program is pi, its directory is absolute, and no word of it carries a
+-- character a shell would read.
+local function resume_command(pane)
+  local value = pane:get_user_vars()[RESUME_VAR]
+  if value == nil or value == "" then
+    return nil
+  end
+
+  local ok, command = pcall(wezterm.json_parse, value)
+  if not ok then
+    log("unparsable " .. RESUME_VAR .. ": " .. tostring(command))
+    return nil
+  end
+
+  local trusted = type(command) == "table"
+      and command.argv ~= nil
+      and TRUSTED_PROGRAMS[command.argv[1]] ~= nil
+      and type(command.cwd) == "string"
+      and command.cwd:sub(1, 1) == "/"
+  if trusted then
+    for _, word in ipairs(command.argv) do
+      if type(word) ~= "string" or word:find("[%c\"'`$;|&<>(){}]") then
+        trusted = false
+        break
+      end
+    end
+  end
+  if not trusted then
+    log("not trusted, the pane comes back as a shell: " .. value)
+    return nil
+  end
+
+  return command
+end
+
+local function pane_cwd(pane)
+  local url = pane:get_current_working_dir()
+  local path = url and url.file_path
+  return (type(path) == "string" and path) or nil
+end
+
+-- The layout as data: a window is its terminal area in pixels, its fullscreen state, its tabs and
+-- the active one; a tab is its panes with the cells each covers, which is enough to rebuild the
+-- splits.
+local function snapshot()
+  local windows = {}
+  for _, window in ipairs(wezterm.mux.all_windows()) do
+    local dimensions = window:gui_window():get_dimensions()
+    local active_tab_id = window:active_tab() and window:active_tab():tab_id()
+    local tabs, active_tab = {}, 0
+    for index, tab in ipairs(window:tabs()) do
+      if tab:tab_id() == active_tab_id then
+        active_tab = index - 1
+      end
+
+      local panes = {}
+      for _, info in ipairs(tab:panes_with_info()) do
+        table.insert(panes, {
+          cwd = pane_cwd(info.pane),
+          resume = resume_command(info.pane),
+          active = info.is_active,
+          zoomed = info.is_zoomed,
+          left = info.left,
+          top = info.top,
+          width = info.width,
+          height = info.height,
+        })
+      end
+      table.insert(tabs, { panes = panes })
+    end
+
+    table.insert(windows, {
+      size = { dimensions.pixel_width, dimensions.pixel_height },
+      fullscreen = dimensions.is_full_screen,
+      active_tab = active_tab,
+      tabs = tabs,
+    })
+  end
+  return { windows = windows }
+end
+
+local last_saved
+local made_sessions_dir = false
+
+local function save_layout()
+  local ok, text = pcall(function()
+    return wezterm.json_encode(snapshot())
+  end)
+  if not ok then
+    wezterm.log_error("sessions: snapshot failed: " .. tostring(text))
+    return
+  end
+  if text == last_saved then
+    return
+  end
+
+  local file, err = io.open(SESSIONS_FILE .. ".tmp", "w")
+  if file == nil and not made_sessions_dir then
+    made_sessions_dir = true
+    wezterm.exec_child_process({ "/bin/mkdir", "-p", SESSIONS_DIR })
+    file, err = io.open(SESSIONS_FILE .. ".tmp", "w")
+  end
+  if file == nil then
+    wezterm.log_error("sessions: cannot write " .. SESSIONS_FILE .. ": " .. tostring(err))
+    return
+  end
+  file:write(text)
+  file:close()
+  os.rename(SESSIONS_FILE .. ".tmp", SESSIONS_FILE)
+  last_saved = text
+end
+
+local function schedule_save()
+  wezterm.time.call_after(SAVE_INTERVAL_SECONDS, function()
+    save_layout()
+    schedule_save()
+  end)
+end
+
+wezterm.on("user-var-changed", function(_, _, name, _)
+  if name == RESUME_VAR then
+    save_layout()
+  end
+end)
+
+-- `update-status` reaches the config every second while a window is open, so a change is saved
+-- within a second of it; the timer above is the fallback for a config without that handler.
+wezterm.on("update-status", function()
+  save_layout()
+end)
+
+local function shell_quote(word)
+  return "'" .. word:gsub("'", "'\\''") .. "'"
+end
+
+-- `cd <dir> && <command>`: the directory is the session's own, so pi resumes in it even where the
+-- shell started elsewhere, and a directory that is gone keeps pi from starting in the wrong one.
+local function resume_line(command)
+  local words = { "cd", shell_quote(command.cwd), "&&" }
+  for _, word in ipairs(command.argv) do
+    table.insert(words, shell_quote(word))
+  end
+  return table.concat(words, " ") .. "\n"
+end
+
+local function spawn_cwd(pane)
+  return (pane.resume and pane.resume.cwd) or pane.cwd or nil
+end
+
+-- Rebuild the splits of one tab in `parent` from the cells each saved pane covered: the divider is
+-- the first edge — left to right, then top to bottom — that no pane crosses, and the panes on each
+-- side are placed recursively; each saved pane keeps the pane it got. A layout the edges do not
+-- explain falls back to splitting the first pane off.
+local function place_panes(parent, panes)
+  if #panes == 0 then
+    return
+  elseif #panes == 1 then
+    panes[1].pane = parent
+    return
+  end
+
+  local function split_at(axis_start, axis_end)
+    local edges, seen = {}, {}
+    for _, p in ipairs(panes) do
+      if not seen[p[axis_end]] then
+        seen[p[axis_end]] = true
+        table.insert(edges, p[axis_end])
+      end
+    end
+    table.sort(edges)
+    for _, edge in ipairs(edges) do
+      local before, after, crosses = {}, {}, false
+      for _, p in ipairs(panes) do
+        if p[axis_end] <= edge then
+          table.insert(before, p)
+        elseif p[axis_start] >= edge then
+          table.insert(after, p)
+        else
+          crosses = true
+          break
+        end
+      end
+      if not crosses and #before > 0 and #after > 0 then
+        local origin = math.huge
+        for _, p in ipairs(panes) do
+          origin = math.min(origin, p[axis_start])
+        end
+        local extent = edge - origin
+        for _, p in ipairs(panes) do
+          extent = math.max(extent, p[axis_end] - origin)
+        end
+        return before, after, (edge - origin) / extent
+      end
+    end
+  end
+
+  local before, after, share = split_at("left", "right")
+  local direction = "Right"
+  if before == nil then
+    before, after, share = split_at("top", "bottom")
+    direction = "Down"
+  end
+  if before == nil then
+    before, after, share = { panes[1] }, { table.unpack(panes, 2) }, 0.5
+  end
+
+  local other = parent:split({
+    direction = direction,
+    size = 1 - share,
+    cwd = spawn_cwd(after[1]),
+  })
+  place_panes(parent, before)
+  place_panes(other, after)
+end
+
+local function restore_tab(tab, pane, saved)
+  local panes = {}
+  for _, saved_pane in ipairs(saved.panes) do
+    local left, top = saved_pane.left or 0, saved_pane.top or 0
+    table.insert(panes, {
+      left = left,
+      top = top,
+      right = left + (saved_pane.width or 1),
+      bottom = top + (saved_pane.height or 1),
+      cwd = saved_pane.cwd,
+      resume = saved_pane.resume,
+      active = saved_pane.active,
+      zoomed = saved_pane.zoomed,
+    })
+  end
+
+  place_panes(pane, panes)
+  for _, p in ipairs(panes) do
+    if p.pane ~= nil then
+      if p.resume ~= nil then
+        p.pane:send_text(resume_line(p.resume))
+      end
+      if p.active then
+        p.pane:activate()
+      end
+      if p.zoomed then
+        tab:set_zoomed(p.pane:pane_id(), true)
+      end
+    end
+  end
+end
+
+local function read_layout()
+  local file = io.open(SESSIONS_FILE, "r")
+  if file == nil then
+    return nil
+  end
+  local text = file:read("a")
+  file:close()
+  local ok, state = pcall(wezterm.json_parse, text)
+  if not ok or type(state) ~= "table" or type(state.windows) ~= "table" then
+    wezterm.log_error("sessions: unreadable " .. SESSIONS_FILE .. ": " .. tostring(state))
+    return nil
+  end
+  return state
+end
+
+-- The terminal area is set to its saved pixels; the tab bar is not in them, so a second later the
+-- area is measured and the difference is added to the window.
+local function restore_size(gui, saved)
+  local width, height = saved[1], saved[2]
+  gui:set_inner_size(width, height)
+  for _, delay in ipairs({ 1, 2 }) do
+    wezterm.time.call_after(delay, function()
+      local dimensions = gui:get_dimensions()
+      if dimensions.pixel_width > 0 and dimensions.pixel_height > 0 then
+        width = width + (saved[1] - dimensions.pixel_width)
+        height = height + (saved[2] - dimensions.pixel_height)
+        gui:set_inner_size(width, height)
+      end
+    end)
+  end
+end
+
+wezterm.on("gui-startup", function(cmd)
+  schedule_save()
+
+  local explicit = cmd ~= nil and type(cmd.args) == "table" and #cmd.args > 0
+  local state = (not explicit) and read_layout() or nil
+  if state == nil or #state.windows == 0 then
+    -- Nothing saved, or `wezterm start -- <program>`: the usual start.
+    wezterm.mux.spawn_window(cmd or {})
+    return
+  end
+
+  local spawned = 0
+  for _, saved_window in ipairs(state.windows) do
+    local window
+    for _, saved_tab in ipairs(saved_window.tabs or {}) do
+      if type(saved_tab.panes) == "table" and #saved_tab.panes > 0 then
+        local tab, pane
+        if window == nil then
+          tab, pane, window = wezterm.mux.spawn_window({ cwd = spawn_cwd(saved_tab.panes[1]) })
+        else
+          tab, pane = window:spawn_tab({ cwd = spawn_cwd(saved_tab.panes[1]) })
+        end
+        restore_tab(tab, pane, saved_tab)
+      end
+    end
+
+    if window ~= nil then
+      spawned = spawned + 1
+      local gui = window:gui_window()
+      if type(saved_window.size) == "table" and saved_window.size[1] and saved_window.size[2] then
+        restore_size(gui, saved_window.size)
+      end
+      if saved_window.fullscreen then
+        gui:toggle_fullscreen()
+      end
+      local active = window:tabs()[(saved_window.active_tab or 0) + 1]
+      if active ~= nil then
+        active:activate()
+      end
+    end
+  end
+
+  if spawned == 0 then
+    wezterm.mux.spawn_window(cmd or {})
+  end
+  log("restored " .. spawned .. " window(s) from " .. SESSIONS_FILE)
+end)
+
 return config
 
