@@ -146,6 +146,16 @@ targets the wired address `.125`; the Mac's Wi-Fi is `.81` and nothing points at
 - **A pty test of the live view sits on its question** while the system proxy is off: the view waits for an answer
   before the first frame. The answer typed ahead into the pty waits in the terminal's line buffer until
   `input()` reads it, so a test writes `n` right after the spawn, before the question is drawn.
+- **The exit resolves the names, and it preferred its IPv6.** `ssh -D 5555 airflow` hands each hostname to sshd on
+  the exit, which resolves it there; dual-stack by default, it chose IPv6 — the address Google flags: a captcha on
+  every search, and `youtubei/v1/search` answering 403, which YouTube draws as *You're offline. Check your
+  connection* (the pages themselves load, a search from the address bar too; it is the search typed into
+  YouTube's own box that meets it). Over its IPv4 the same host was clean: the same POST from the host with
+  `curl -4` answers 200, with `curl -6` 403. `/etc/gai.conf` on airflow carries `precedence ::ffff:0:0/96  100`
+  now; glibc reads the file once per process, so the tunnel was restarted after it
+  (`launchctl kickstart -k gui/$(id -u)/com.morr.ssh-tunnel`). The check from the Mac: `curl --proxy
+  socks5h://127.0.0.1:5555 https://api64.ipify.org` names the IPv4 of the exit, not its IPv6. Routing Google's
+  names direct at the relay was the first guess and is not the fix: with the rule off, the 403 stayed.
 
 ## Where things live
 
