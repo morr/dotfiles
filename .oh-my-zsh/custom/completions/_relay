@@ -1,0 +1,121 @@
+#compdef relay
+
+# Tab completion for `relay` (dotfiles/bin/relay), the proxy relay for the phones. The subcommands and
+# their hints are taken from the usage text at the top of the script. The device names are not listed
+# here: they are read from secrets/relay.env at every Tab (its RELAY_UUID_<NAME> keys, named the way
+# the script names them), so a device added with `relay add` is offered by the next Tab.
+
+_relay() {
+  local -a commands
+  commands=(
+    'init:create secrets/relay.env with fresh keys (keeps an existing file)'
+    'check:render the server config and run sing-box check'
+    'up:start the relay'
+    'down:stop the relay'
+    'status:show the relay: running or not, pid, port, connections'
+    'selftest:own server + client on spare ports: exit IP, what goes direct and what through the tunnel'
+    'hairpin:reach the relay through the router'"'"'s WAN address, as the phones do at home'
+    'who:devices seen in the last N minutes (default 5): name, source address, geo, operator'
+    'log:last N lines of the log (default 50), one line per connection'
+    'profile:print the sing-box MT (iOS) client profile'
+    'qr:the same profile as an import QR code, served over HTTP on the LAN for 30 minutes'
+    'serve:the profile over HTTP on the LAN for 30 minutes, no QR: a profile imported from a QR picks the change up'
+    'add:new device: a fresh UUID in relay.env (a running relay is restarted)'
+    'remove:forget the device (a running relay is restarted)'
+    'rotate:new UUID for the device (then relay down && relay up, new profile)'
+    'geo:cached geo lookup'
+    'help:show the usage text'
+  )
+
+  _arguments -C \
+    '(- *)-h[show the usage text]' \
+    '(- *)--help[show the usage text]' \
+    '1:relay command:->command' \
+    '*::relay argument:->argument'
+
+  case "$state" in
+    command)
+      _describe -t commands 'relay command' commands
+      ;;
+    argument)
+      case "$words[1]" in
+        profile|add|remove|rotate)
+          _arguments '1:device:_relay_device'
+          ;;
+        qr|serve)
+          _arguments '1:device or stop:_relay_qr_target'
+          ;;
+        who)
+          _arguments '1:minutes:_relay_minutes'
+          ;;
+        log)
+          _arguments '1:lines:_relay_lines'
+          ;;
+        geo)
+          _arguments '*:host or IP:_hosts'
+          ;;
+        *)
+          _message -r 'no arguments'    # -r: shown even without a `format` style for messages
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_relay_devices() {
+  # reply = the device names of secrets/relay.env: its RELAY_UUID_<NAME> keys, lowercased and with
+  # hyphens (RELAY_UUID_IPHONE_ANDREY → iphone-andrey), the rule the script uses. Empty when the file is
+  # missing. The file is looked up from where this file itself lies (dotfiles/.oh-my-zsh/custom/completions/,
+  # reached through the symlink do_symlink makes from ~/.oh-my-zsh/custom/completions/ — :A resolves it):
+  # `$commands[relay]` is not an option here, the completion code shadows it with a local array.
+  local env_file line
+  env_file="${${(%):-%x}:A:h:h:h:h}/secrets/relay.env"
+  reply=()
+  [[ -r $env_file ]] || return
+  for line in ${(f)"$(<"$env_file")"}; do
+    [[ $line == RELAY_UUID_*=?* ]] || continue    # a RELAY_UUID_<NAME> key with a value
+    line="${line%%=*}"                            # the key alone, no UUID
+    reply+=("${(L)${line#RELAY_UUID_}//_/-}")
+  done
+}
+
+_relay_device() {
+  _relay_devices
+  (( ${#reply} )) && _describe -t devices 'device' reply
+}
+
+_relay_qr_target() {
+  # what `relay qr` and `relay serve` take: a device, or `stop` for the LAN profile server
+
+  local -a targets
+  _relay_devices
+  targets=("$reply[@]" 'stop:stop the LAN profile server earlier')
+  _describe -t targets 'device' targets
+}
+
+_relay_minutes() {
+  local -a spans
+  spans=(
+    '5:the last 5 minutes (the default)'
+    '15:the last 15 minutes'
+    '60:the last hour'
+    '180:the last 3 hours'
+    '720:the last 12 hours'
+    '1440:the last 24 hours'
+  )
+  _describe -t spans 'minutes' spans
+}
+
+_relay_lines() {
+  local -a counts
+  counts=(
+    '50:50 lines (the default)'
+    '100:100 lines'
+    '200:200 lines'
+    '500:500 lines'
+    '1000:1000 lines'
+  )
+  _describe -t counts 'lines' counts
+}
+
+_relay "$@"

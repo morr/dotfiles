@@ -26,6 +26,7 @@ files = %w[
   .oh-my-zsh/custom/completions/_cargo
   .oh-my-zsh/custom/completions/_worktree
   .oh-my-zsh/custom/completions/_pi-bolt
+  .oh-my-zsh/custom/completions/_relay
   Library/LaunchAgents/com.morr.ssh-tunnel.plist
   Library/LaunchAgents/com.morr.mcp-autorestart.plist
 ]
