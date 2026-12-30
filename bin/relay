@@ -817,7 +817,7 @@ def src_label(ip):
     if ip == ROUTER:
         return "home"
     if ip == "127.0.0.1":
-        return LOCAL
+        return "local"                # this Mac's own traffic, through the loopback entrance
     return ip
 
 
@@ -1049,7 +1049,7 @@ def cmd_log(n):
     say(f"{'time':<8} {'device':<30} {'from':<16} {'host':<18} {'to':<52} {'via':<10} note")
     for c in conns:
         via = c.get("out") or ("REFUSED" if "error" in c else "?")
-        src = c.get("real") or src_label(c["ip"])
+        src = "local" if c["ip"] == "127.0.0.1" else (c.get("real") or src_label(c["ip"]))
         note = " ".join(filter(None, [public_note(src, env) if not c.get("user") else "", c.get("error", "")]))
         # the address the client asked for, then the name the relay sniffed in it (the same name: no repeat)
         dest = c.get("dest", "?")
