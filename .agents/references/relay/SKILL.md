@@ -65,14 +65,19 @@ targets the wired address `.125`; the Mac's Wi-Fi is `.81` and nothing points at
 
 - Two checks before any traffic: Reality (key + `short_id`) then the VLESS UUID. `relay selftest` proves
   a bad UUID is refused and logged with its source; a refused handshake shows as `⚠` in `relay who`.
-- Only WAN 443 is exposed. The socks and privoxy bind `127.0.0.1`; UPnP is deleted on the Keenetic; the
-  router's admin page stays reachable from the LAN (checked after every router change).
+- Only WAN 443 is exposed. The socks, privoxy and the clash API (the live view's data, port 2445) bind
+  `127.0.0.1`; UPnP is deleted on the Keenetic; the router's admin page stays reachable from the LAN
+  (checked after every router change).
 - Client profiles keep: LAN direct (`ip_is_private`), UDP rejected, DoH through the relay, IPv4 only.
 - The Keenetic keeps: the Mac's address reserved, the forward on the WAN interface, no UPnP.
 - Secrets and the external address live only in `secrets/relay.env`; the repository is public.
 
 ## Traps met
 
+- **The clash API does not know the user.** `/connections` carries ports and byte counters, not the VLESS
+  user, so the live view (`relay` alone) takes the user from the log line written a moment earlier and joins
+  the two on (source ip, source port, destination port) — unique because the Keenetic's hairpin NAT keeps
+  the client's own port. Speeds are the counters' deltas between polls, one a second.
 - **KeeneticOS 4.3 web API.** `GET /auth` hands a challenge; the password goes back as
   `sha256(challenge + md5(login:realm:password))`, both lowercase. `/rci/<cli path>` reads with GET, changes
   with a POST of a flat JSON object — token arrays and nested trees are rejected. `show ip nat` is a
@@ -96,7 +101,8 @@ targets the wired address `.125`; the Mac's Wi-Fi is `.81` and nothing points at
 
 ## Where things live
 
-`bin/relay` (the script), `sing-box/README.md` (runbook, commands, Keenetic CLI lines for a rebuild),
+`bin/relay` (the script; without arguments it is the live view — the clash API joined with the log, drawn
+with curses; `relay conns` prints one frame as text), `sing-box/README.md` (runbook, commands, Keenetic CLI lines for a rebuild),
 `sing-box/relay.json.tmpl` (server config, `{{RELAY_USERS}}` rendered from the env),
 `secrets/relay.env` (Reality keys, `short_id`, UUIDs, `RELAY_SERVER`, `KEENETIC_*`), `~/.config/sing-box`
 (symlink), `~/Library/Caches/relay/` (rendered config, pid, rule-set cache, served profiles),

@@ -13,6 +13,8 @@ _relay() {
     'up:start the relay'
     'down:stop the relay'
     'status:show the relay: running or not, pid, port, connections'
+    'watch:the live view, a full screen like htop (what a bare relay opens)'
+    'conns:one frame of the live view as plain text'
     'selftest:own server + client on spare ports: exit IP, what goes direct and what through the tunnel'
     'hairpin:reach the relay through the router'"'"'s WAN address, as the phones do at home'
     'who:devices seen in the last N minutes (default 5): name, source address, geo, operator'

@@ -2,6 +2,9 @@
 """relay — proxy relay for iPhone/iPad: sing-box (VLESS + Reality) on this Mac → socks 127.0.0.1:5555
 (the launchd ssh tunnel to Frankfurt). Started by hand; lives under `caffeinate` exactly as long as it runs.
 
+  relay                       the live view, a full screen like htop: speed graph, active devices, and the
+                              connections as a tree — a device over its connections; q quits. On a pipe: one frame
+  relay conns                 one frame of the live view as plain text
   relay init                  create secrets/relay.env with fresh keys (keeps an existing file)
   relay check                 render the server config and run `sing-box check`
   relay up / down / status    start / stop / show the relay
@@ -31,14 +34,18 @@ import ipaddress
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import deque
+from datetime import datetime
 from pathlib import Path
 
 DOTFILES = Path(__file__).resolve().parent.parent
@@ -64,6 +71,7 @@ DEFAULTS = {
     "RELAY_SERVER_NAME": "www.microsoft.com",   # Reality: SNI the phones send and the site a probe is shown
     "RELAY_SOCKS_PORT": "5555",
     "RELAY_LOG_LEVEL": "debug",       # the sniffed domain of a by-address connection is logged at debug only
+    "RELAY_API_PORT": "2445",       # clash API on loopback: the live connections and their counters for `relay`
     "RELAY_ALLOW": "AS31133 Beeline VimpelCom ВымпелКом",   # operator markers; country must be RU as well
 }
 SECRETS = ("RELAY_REALITY_PRIVATE_KEY", "RELAY_REALITY_PUBLIC_KEY", "RELAY_SHORT_ID")
@@ -663,7 +671,8 @@ def cmd_selftest():
     for f in (srv_log, cli_log):
         f.unlink(missing_ok=True)
     server_cfg = write_rendered(env, tdir / "server.json", RELAY_PORT=srv_port, RELAY_LOG_LEVEL="debug",
-                                RELAY_LOG_FILE=str(srv_log), RELAY_CACHE_DB=str(tdir / "cache.db"))
+                                RELAY_LOG_FILE=str(srv_log), RELAY_CACHE_DB=str(tdir / "cache.db"),
+                                RELAY_API_PORT=str(srv_port + 2))
 
     def client_cfg(name, uuid, listen_port):
         cfg = client_profile(env, uuid, "127.0.0.1", srv_port)
@@ -1022,7 +1031,466 @@ def cmd_geo(ips):
         say(f"{ip:<22} {e.get('countryCode', ''):<3} {e.get('city', ''):<16} {operator(e):<44} {flag(e, env)}")
 
 
-COMMANDS = {"init": lambda a: cmd_init(), "check": lambda a: cmd_check(), "up": lambda a: cmd_up(), "down": lambda a: cmd_down(),
+# ---------------------------------------------------------------- live view: `relay` without arguments
+#
+# The clash API of the running sing-box (loopback, RELAY_API_PORT) lists the live connections with their byte
+# counters but not their users; the log names the user a moment after the connection opens, under its ports.
+# The view joins the two and diffs the counters from tick to tick for the speeds.
+
+BLOCKS = "▁▂▃▄▅▆▇█"
+SPEED_WINDOW = 120                                     # ticks kept for the sparkline
+SORTS = ("device", "bytes", "speed", "destination")
+
+
+def human(n):
+    """a byte count or a per-second rate in a few characters"""
+    n = float(n)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1000 or unit == "TB":
+            if unit == "B":
+                return f"{int(n)} B"
+            return f"{n:.0f} {unit}" if n >= 100 else f"{n:.1f} {unit}"
+        n /= 1000
+
+
+def duration(seconds):
+    seconds = max(0, int(seconds))
+    if seconds < 3600:
+        return f"{seconds // 60}m{seconds % 60:02d}s"
+    if seconds < 86400:
+        return f"{seconds // 3600}h{(seconds % 3600) // 60:02d}m"
+    return f"{seconds // 86400}d{(seconds % 86400) // 3600:02d}h"
+
+
+def spark(values, width):
+    """one block per tick, the newest at the right, the tallest at full height"""
+    values = list(values)[-width:] if width > 0 else []
+    if not values:
+        return ""
+    peak = max(values)
+    if peak <= 0:
+        return BLOCKS[0] * len(values)
+    return "".join(BLOCKS[min(7, int(v * 8 / peak))] for v in values)
+
+
+def api_get(path, env, timeout=3):
+    """the clash API of the running relay, never through the tunnel proxy"""
+    port = env.get("RELAY_API_PORT", DEFAULTS["RELAY_API_PORT"])
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(f"http://127.0.0.1:{port}{path}", timeout=timeout) as r:
+        return json.loads(r.read())
+
+
+def relay_info(env):
+    pid = running_pid()
+    if not pid:
+        return "not running"
+    etime = subprocess.run(["ps", "-o", "etime=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    return f"running · pid {pid} · up {etime} · :{env['RELAY_PORT']} → socks {env['RELAY_SOCKS_PORT']}"
+
+
+class LogTail:
+    """The log's new lines as they come. Opened a window before the end, so connections opened before the
+    view started are known too; a file shorter than the position read was rotated — start over."""
+
+    def __init__(self, path, window=3_000_000):
+        self.path, self.window, self.f, self.pos = path, window, None, 0
+        self.open()
+
+    def open(self):
+        self.f = None
+        try:
+            size = self.path.stat().st_size
+            self.f = open(self.path, errors="replace")
+            self.f.seek(max(0, size - self.window))
+            if size > self.window:
+                self.f.readline()                              # the first line is cut
+            self.pos = self.f.tell()
+        except OSError:
+            self.f = None
+
+    def read(self):
+        if self.f is None:
+            self.open()
+            return []
+        try:
+            if self.path.stat().st_size < self.pos:
+                self.f.close()
+                self.open()
+                return []
+            lines = self.f.readlines()
+            self.pos = self.f.tell()
+            return lines
+        except OSError:
+            self.open()
+            return []
+
+
+class LogUsers:
+    """Which device opened a connection. The log writes `inbound connection from <ip>:<port>` and a moment
+    later `[uuid] inbound connection to <dest>:<port>` under the same id; the clash API knows the ports and
+    not the user, so the two are joined on (source ip, source port, destination port)."""
+    LINE = re.compile(r"\S+ (\S+ \S+) (\w+) \[(\d+) \d+ms\] (.*)")
+    FROM = re.compile(r"inbound connection from (\S+)")
+    USER = re.compile(r"\[([\w-]+)\] inbound connection to (\S+)")
+
+    def __init__(self, limit=20000):
+        self.src, self.map, self.order, self.limit = {}, {}, deque(), limit
+
+    def feed(self, lines):
+        for line in lines:
+            m = self.LINE.match(line)
+            if not m:
+                continue
+            cid, msg = m.group(3), m.group(4)
+            f = self.FROM.search(msg)
+            if f:
+                ip, _, port = f.group(1).rpartition(":")
+                self.src[cid] = (ip, port)
+                if len(self.src) > 10000:                     # ids whose second line never came: refused handshakes
+                    self.src.clear()
+                continue
+            u = self.USER.search(msg)
+            if u and cid in self.src:
+                ip, sport = self.src.pop(cid)
+                key = (ip, sport, u.group(2).rpartition(":")[2])
+                self.map[key] = u.group(1)
+                self.order.append(key)
+                while len(self.order) > self.limit:
+                    self.map.pop(self.order.popleft(), None)
+
+    def get(self, ip, sport, dport):
+        return self.map.get((ip, sport, dport))
+
+
+class Watch:
+    """The live view's state: one poll of the clash API per tick, the device of each connection from the
+    log, speeds from the counters' deltas between ticks."""
+
+    def __init__(self, env):
+        self.env = env
+        self.names = device_names(env)
+        self.tail = LogTail(LOG_FILE)
+        self.users = LogUsers()
+        self.conns, self.speed = {}, {}
+        self.hist = deque(maxlen=SPEED_WINDOW)              # (down B/s, up B/s) per tick
+        self.totals = (0, 0)
+        self.prev, self.prev_total, self.last_tick = {}, None, None
+        self.error = None
+        self.fold, self.hide_direct, self.sort, self.sel, self.first = set(), False, 0, 0, 0
+        self.sel_lines = set()
+        self.interval = 1.0
+        self.home_host, self.geo_note = {}, {}
+        self.sources_done = False
+        self._stop = threading.Event()
+
+    def start(self):
+        threading.Thread(target=self._sources_loop, daemon=True).start()
+
+    def stop(self):
+        self._stop.set()
+
+    def tick(self):
+        try:
+            snap = api_get("/connections", self.env)
+        except (OSError, ValueError) as e:
+            self.error = f"clash api on 127.0.0.1:{self.env.get('RELAY_API_PORT', DEFAULTS['RELAY_API_PORT'])}: {str(e)[:70]}"
+            return False
+        self.error = None
+        self.users.feed(self.tail.read())
+        now = time.time()
+        dt = max(0.2, now - self.last_tick) if self.last_tick else self.interval
+        self.last_tick = now
+        down_t, up_t = int(snap.get("downloadTotal", 0)), int(snap.get("uploadTotal", 0))
+        if self.prev_total is not None:
+            self.hist.append((max(0, down_t - self.prev_total[0]) / dt, max(0, up_t - self.prev_total[1]) / dt))
+        self.prev_total, self.totals = (down_t, up_t), (down_t, up_t)
+        conns, speed, cur = {}, {}, {}
+        for c in snap.get("connections", []):
+            m = c.get("metadata", {})
+            sip, sport, dport = m.get("sourceIP", ""), str(m.get("sourcePort", "")), str(m.get("destinationPort", ""))
+            user = self.users.get(sip, sport, dport)
+            chains = c.get("chains") or []
+            cid = c.get("id")
+            try:
+                start = datetime.fromisoformat(c.get("start", "")).timestamp()
+            except ValueError:
+                start = now
+            conn = {"id": cid, "user": user, "dev": self.names.get(user, user) if user else "…", "host": m.get("host", ""),
+                    "ip": m.get("destinationIP", ""), "port": dport, "via": chains[0] if chains else "?",
+                    "down": int(c.get("download", 0)), "up": int(c.get("upload", 0)), "start": start,
+                    "sip": sip, "sport": sport}
+            p = self.prev.get(cid)
+            conns[cid] = conn
+            speed[cid] = ((max(0, conn["down"] - p[0]) / dt, max(0, conn["up"] - p[1]) / dt) if p else (0.0, 0.0))
+            cur[cid] = (conn["down"], conn["up"])
+        self.prev, self.conns, self.speed = cur, conns, speed
+        return True
+
+    def groups(self):
+        """the tree before folding: device → its connections, both in the order of the current sort"""
+        g = {}
+        for c in self.conns.values():
+            if self.hide_direct and c["via"] == "direct":
+                continue
+            g.setdefault(c["dev"], []).append(c)
+        for lst in g.values():
+            if self.sort == 1:
+                lst.sort(key=lambda c: -c["down"])
+            elif self.sort == 2:
+                lst.sort(key=lambda c: -self.speed[c["id"]][0])
+            elif self.sort == 3:
+                lst.sort(key=lambda c: (c["host"] or c["ip"], c["port"]))
+            else:
+                lst.sort(key=lambda c: -c["start"])
+        if self.sort == 1:
+            devs = sorted(g, key=lambda d: -sum(c["down"] for c in g[d]))
+        elif self.sort == 2:
+            devs = sorted(g, key=lambda d: -self.speed_of(g[d])[0])
+        else:
+            devs = sorted(g)
+        return [(d, g[d]) for d in devs]
+
+    def rows(self):
+        """the visible rows of the tree: (kind, device, payload) — the device's list, or a connection"""
+        out = []
+        for dev, lst in self.groups():
+            out.append(("device", dev, lst))
+            if dev not in self.fold:
+                out += [("conn", dev, (c, i, len(lst))) for i, c in enumerate(lst)]
+        return out
+
+    def speed_of(self, lst):
+        return (sum(self.speed[c["id"]][0] for c in lst), sum(self.speed[c["id"]][1] for c in lst))
+
+    def source_of(self, lst):
+        """where a device's connections come from: home (the router's hairpin), or a public address with geo"""
+        sips = {c["sip"] for c in lst}
+        if sips == {ROUTER}:
+            host = self.home_host.get(lst[0]["dev"])
+            return f"home · {host}" if host else "home"
+        if len(sips) == 1:
+            ip = next(iter(sips))
+            return self.geo_note.get(ip) or src_label(ip)
+        return ", ".join(sorted(src_label(ip) for ip in sips))[:60]
+
+    def resolve_sources(self):
+        """name the sources in the background: the router's NAT table for home, geo for a public address"""
+        items = []
+        for dev, lst in self.groups():
+            sips = {c["sip"] for c in lst}
+            if sips == {ROUTER} and dev not in self.home_host:
+                items.append({"dev": dev, "ip": ROUTER, "src": f"{ROUTER}:{lst[0]['sport']}", "real": None})
+            for ip in sips:
+                if is_public(ip) and ip not in self.geo_note:
+                    self.geo_note[ip] = source_note(ip, self.env) or ip
+        if items:
+            hosts = resolve_sources(items) or {}
+            for it in items:
+                if it.get("real") and it["real"] in hosts:
+                    self.home_host[it["dev"]] = f"{it['real']} {hosts[it['real']]}"
+
+    def _sources_loop(self):
+        while True:
+            if self._stop.wait(1 if not self.sources_done else 20):   # the first pass waits for the first poll
+                return
+            try:
+                self.resolve_sources()
+            except Exception:
+                pass
+            self.sources_done = True
+
+    def frame(self, w, h, info=""):
+        """The screen as lines of (style, text) — concatenated, plain text: summary, speed, users, the tree."""
+        out = []
+
+        def line(*segs):
+            out.append([s for s in segs if s[1]])
+
+        def block(label, rows):
+            for i, segs in enumerate(rows):
+                line(*(([("label", label)] if i == 0 else [("value", " " * len(label))]) + segs))
+
+        now = time.time()
+        line(("label", "relay "), ("value", info), ("dim", f" · {time.strftime('%H:%M:%S')}"))
+        if self.error:
+            line(("warn", self.error), ("dim", "  — is the relay up? relay up"))
+
+        # speed: a sparkline per direction over the ticks so far, with avg / peak / total behind it
+        speed_rows = []
+        down, up = self.hist[-1] if self.hist else (0.0, 0.0)
+        for label, arrow, cur, hist, total in (("SPEED ", "↓", down, [x[0] for x in self.hist], self.totals[0]),
+                                                ("", "↑", up, [x[1] for x in self.hist], self.totals[1])):
+            hist = list(hist)
+            if w >= 110:
+                tail = f"  avg {human(sum(hist) / len(hist)) if hist else '0 B'}/s · peak {human(max(hist)) if hist else '0 B'}/s · total {human(total)}"
+            else:
+                tail = f"  total {human(total)}"
+            graph = max(0, w - len(label) - 14 - len(tail))
+            speed_rows.append([("down" if arrow == "↓" else "up", f"{arrow} {human(cur):>9}/s "),
+                               ("value", spark(hist, graph)), ("dim", tail)])
+        block("SPEED ", speed_rows)
+
+        groups = self.groups()
+        user_rows = []
+        wide_users = w >= 110                                 # the speeds need room; the tree nodes carry them too
+        src_w = max(8, min(44 if wide_users else 60, w - (67 if wide_users else 41)))
+        for dev, lst in groups[:8]:
+            sp = self.speed_of(lst)
+            segs = [("device", f"{dev[:22]:<22} "), ("dim", f"{self.source_of(lst)[:src_w]:<{src_w}} "),
+                    ("value", f"{len(lst):>3} conn")]
+            if wide_users:
+                segs += [("down", f"  ↓ {human(sp[0]):>9}/s "), ("up", f"  ↑ {human(sp[1]):>9}/s")]
+            user_rows.append(segs)
+        if len(groups) > 8:
+            user_rows.append([("dim", f"… and {len(groups) - 8} more")])
+        block("USERS ", user_rows if user_rows else [[("dim", "none")]])
+
+        n = sum(len(lst) for _, lst in groups)
+        line(("label", "CONNECTIONS "), ("value", str(n)),
+             ("dim", f" · ↓ {human(sum(c['down'] for lst in (l for _, l in groups) for c in lst))} · by {SORTS[self.sort]}"
+                      + (" · direct hidden" if self.hide_direct else "") + f" · every {self.interval:.0f}s"))
+
+        rows = self.rows()
+        avail = max(0, h - len(out))
+        sel = min(self.sel, len(rows) - 1) if rows else 0
+        self.first = max(0, min(self.first, max(0, len(rows) - avail)))
+        if sel < self.first:
+            self.first = sel
+        if sel >= self.first + avail:
+            self.first = sel - avail + 1
+        shown = rows[self.first:self.first + avail]
+        self.sel_lines = set()
+        wide = w >= 120
+        dest_w = max(12, min(56, w - (66 if wide else 50)))
+        for k, (kind, dev, payload) in enumerate(shown):
+            if kind == "device":
+                lst = payload
+                sp = self.speed_of(lst)
+                segs = [("dim", "▾ " if dev not in self.fold else "▸ "), ("device", f"{dev[:24]:<24} "),
+                        ("value", f"{len(lst):>3} conn  "), ("down", f"↓ {human(sp[0]):>9}/s  "), ("up", f"↑ {human(sp[1]):>9}/s")]
+                if w >= 100:
+                    segs.append(("dim", f"  {human(sum(c['down'] + c['up'] for c in lst))} total"))
+            else:
+                c, i, count = payload
+                sp = self.speed[c["id"]]
+                segs = [("dim", ("├─ " if i < count - 1 else "└─ ")), ("value", time.strftime("%H:%M:%S", time.localtime(c["start"])) + "  "),
+                        ("value", (c["host"] or c["ip"])[:dest_w].ljust(dest_w) + " "),
+                        ("tunnel" if c["via"] != "direct" else "direct", f"{c['via']:<8} "),
+                        ("down", f"↓ {human(c['down']):>9} ")]
+                if wide:
+                    segs += [("up", f"↑ {human(c['up']):>9} "), ("down", f"{human(sp[0]):>9}/s ")]
+                segs.append(("dim", duration(now - c["start"])))
+            line(*segs)
+            if k + self.first == sel:
+                self.sel_lines.add(len(out) - 1)
+        return out
+
+
+def _styles(curses):
+    styles = {"label": curses.A_BOLD, "device": curses.A_BOLD, "dim": curses.A_DIM, "value": 0, "sel": curses.A_REVERSE}
+    if curses.has_colors():
+        curses.start_color()
+        curses.use_default_colors()
+        for i, fg in ((1, curses.COLOR_CYAN), (2, curses.COLOR_GREEN), (3, curses.COLOR_YELLOW), (4, curses.COLOR_RED)):
+            curses.init_pair(i, fg, -1)
+        styles.update(down=curses.color_pair(1), up=curses.color_pair(1), tunnel=curses.color_pair(2),
+                      direct=curses.color_pair(3), warn=curses.color_pair(4) | curses.A_BOLD)
+    else:
+        styles.update(down=0, up=0, tunnel=0, direct=0, warn=curses.A_BOLD)
+    return styles
+
+
+def _draw(scr, view, env, styles):
+    h, w = scr.getmaxyx()
+    scr.erase()
+    if h < 10 or w < 60:
+        try:
+            scr.addstr(0, 0, f"terminal too small: {w}×{h}, need 60×10")
+        except curses.error:
+            pass
+        scr.refresh()
+        return
+    for y, segs in enumerate(view.frame(w, h, relay_info(env))[:h]):
+        x = 0
+        sel = y in view.sel_lines
+        for style, text in segs:
+            if x + len(text) >= w:                           # the last cell of the last line cannot be written
+                text = text[:max(0, w - 1 - x)]
+            try:
+                if text:
+                    scr.addstr(y, x, text, styles.get(style, 0) | (styles["sel"] if sel else 0))
+            except curses.error:
+                pass
+            x += len(text)
+    scr.refresh()
+
+
+def _watch_loop(scr, view, env):
+    import curses
+    scr.keypad(True)
+    try:
+        curses.curs_set(0)
+    except curses.error:
+        pass
+    styles = _styles(curses)
+    view.tick()
+    while True:
+        _draw(scr, view, env, styles)
+        scr.timeout(max(200, int(view.interval * 1000)))
+        key = scr.getch()
+        if key == -1:
+            view.tick()
+            continue
+        rows = view.rows()
+        if key in (ord("q"), 27, 3):
+            return
+        elif key in (curses.KEY_UP, ord("k")):
+            view.sel = max(0, view.sel - 1)
+        elif key in (curses.KEY_DOWN, ord("j")):
+            view.sel = min(max(0, len(rows) - 1), view.sel + 1)
+        elif key in (ord(" "), 10, 13, ord("c"), curses.KEY_LEFT, curses.KEY_RIGHT):
+            if rows and 0 <= view.sel < len(rows):
+                view.fold ^= {rows[view.sel][1]}
+        elif key == ord("d"):
+            view.hide_direct = not view.hide_direct
+        elif key == ord("s"):
+            view.sort = (view.sort + 1) % len(SORTS)
+        elif key in (ord("+"), ord("=")):
+            view.interval = min(5.0, view.interval + 1)
+        elif key == ord("-"):
+            view.interval = max(1.0, view.interval - 1)
+        elif key == ord("r"):
+            threading.Thread(target=view.resolve_sources, daemon=True).start()
+
+
+def cmd_conns():
+    """one frame of the live view as plain text: for a pipe or a non-terminal, and a quick look"""
+    env = load_env()
+    view = Watch(env)
+    if view.tick():
+        time.sleep(1)
+        view.tick()
+    view.resolve_sources()
+    w = shutil.get_terminal_size((80, 24) if sys.stdout.isatty() else (160, 50)).columns
+    say("\n".join("".join(t for _, t in segs) for segs in view.frame(w, 10_000, relay_info(env))))
+
+
+def cmd_watch():
+    env = load_env()
+    if not (sys.stdout.isatty() and sys.stdin.isatty()):
+        return cmd_conns()
+    import curses
+    view = Watch(env)
+    view.start()
+    try:
+        curses.wrapper(_watch_loop, view, env)
+    finally:
+        view.stop()
+
+
+COMMANDS = {"watch": lambda a: cmd_watch(), "conns": lambda a: cmd_conns(),
+            "init": lambda a: cmd_init(), "check": lambda a: cmd_check(), "up": lambda a: cmd_up(), "down": lambda a: cmd_down(),
             "status": lambda a: cmd_status(), "selftest": lambda a: cmd_selftest(), "hairpin": lambda a: cmd_hairpin(),
             "who": lambda a: cmd_who(int(a[0]) if a else 5), "log": lambda a: cmd_log(int(a[0]) if a else 50),
             "profile": lambda a: cmd_profile(a[0] if a else ""), "qr": lambda a: cmd_qr(a[0] if a else ""), "serve": lambda a: cmd_serve(a[0] if a else ""), "add": lambda a: cmd_add(a[0] if a else ""), "remove": lambda a: cmd_remove(a[0] if a else ""),
@@ -1032,7 +1500,7 @@ COMMANDS = {"init": lambda a: cmd_init(), "check": lambda a: cmd_check(), "up": 
 
 def main():
     args = sys.argv[1:]
-    cmd, rest = (args[0] if args else "status"), args[1:]
+    cmd, rest = (args[0] if args else "watch"), args[1:]
     if cmd in ("-h", "--help", "help"):
         say(__doc__)
         return
