@@ -1411,14 +1411,15 @@ class Watch:
 
         if w >= 130:
             # the rate columns are 16: `peak 999.9 MB/s` with its leading space is the widest value they hold
-            cols = {"label": 6, "name": 24, "text": w - 105, "via": 9, "n1": 12, "n2": 12, "n3": 16, "n4": 16, "age": 10}
+            cols = {"label": 6, "name": 24, "text": w - 106, "via": 10, "n1": 12, "n2": 12, "n3": 16, "n4": 16, "age": 10}
         else:
-            cols = {"label": 6, "name": 24, "text": max(12, w - 63), "via": 9, "n1": 14, "n2": 0, "n3": 0, "n4": 0, "age": 10}
+            cols = {"label": 6, "name": 24, "text": max(12, w - 64), "via": 10, "n1": 14, "n2": 0, "n3": 0, "n4": 0, "age": 10}
         keys = ("label", "name", "text", "via", "n1", "n2", "n3", "n4", "age")
 
         def row(label, name, text, via, nums, age="", style=None, fill=False):
-            """one line of the grid: text cells cut to their column, numbers right-aligned behind a space;
-            fill pads the line to the full width — the header bar's background reaches the edge"""
+            """one line of the grid: text cells cut to their column and never filling its last position, numbers
+            right-aligned behind a space — so two columns always have a space between them; fill pads the line
+            to the full width — the header bar's background reaches the edge"""
             style = style or {}
             nums = list(nums) + [""] * (4 - len(nums))
             cells = [("label", label), ("value", name), ("value", text), ("tunnel", via), ("down", nums[0]), ("up", nums[1]),
@@ -1430,8 +1431,8 @@ class Watch:
                     continue
                 s = s or ""
                 if key in ("label", "name", "text", "via"):
-                    if key == "text" and len(s) > width > 1:
-                        s = s[:width - 1] + "…"             # a cut address says so
+                    if len(s) > width - 1:                 # the last position stays a space: the gap to the next column
+                        s = s[:width - 2] + "…" if key == "text" and width > 2 else s[:width - 1]   # a cut address says so
                     s = s[:width].ljust(width)
                 else:
                     s = (" " + s if len(s) < width else s).rjust(width)   # an empty number still holds its column,
