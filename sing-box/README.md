@@ -53,7 +53,7 @@
    в обоих случаях подключается к внешнему адресу роутера, домашний Wi-Fi нужен только на момент импорта.
    В настройках туннеля SFI включить «Exclude local network» (AirDrop, AirPlay, админка роутера); kill switch
    (`includeAllNetworks`) и On Demand — по вкусу. Отдельные профили для «дома» и «снаружи» не нужны: hairpin работает.
-   **MacBook** — тот же профиль (`relay add macbook` → `relay profile macbook > ~/Desktop/relay-macbook.json`), клиент SFM
+   **MacBook** — тот же профиль (`relay add macbook-anna` → `relay profile macbook-anna > ~/Desktop/relay-macbook-anna.json`), клиент SFM
    (`cask 'sfm'` в Brewfile — Mac-версия sing-box MT): Profiles → New Profile → Type **Local** → выбрать файл → Create,
    включить в строке меню; при первом запуске macOS спросит разрешение на VPN-конфигурацию. Local, а не Remote:
    профиль без URL, который приложению пришлось бы доверять.
