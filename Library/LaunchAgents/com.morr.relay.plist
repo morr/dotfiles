@@ -6,12 +6,11 @@
     <string>com.morr.relay</string>
 
     <!-- bin/relay autostart: waits for the ssh tunnel (com.morr.ssh-tunnel), starts the relay under caffeinate,
-         then stays beside it. Exit 0 = stopped by `relay down`: not restarted. Exit 2 = the relay died: restarted. -->
+         then stays beside it. Exit 0 = stopped by `relay down`: not restarted. Exit 2 = the relay died: restarted.
+         It runs inside Library/relay-watcher.app so that System Settings names the item, not the interpreter. -->
     <key>ProgramArguments</key>
     <array>
-        <string>/opt/homebrew/bin/python3</string>
-        <string>/Users/morr/dotfiles/bin/relay</string>
-        <string>autostart</string>
+        <string>/Users/morr/dotfiles/Library/relay-watcher.app/Contents/MacOS/relay-watcher</string>
     </array>
 
     <key>EnvironmentVariables</key>

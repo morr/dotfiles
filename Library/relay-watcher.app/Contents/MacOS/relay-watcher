@@ -1,0 +1,4 @@
+#!/bin/sh
+# What launchd runs for com.morr.relay: the bundle around `relay autostart`, so that System Settings names
+# the background item "relay-watcher" — the interpreter's name is what a bare script shows there.
+exec /opt/homebrew/bin/python3 /Users/morr/dotfiles/bin/relay autostart

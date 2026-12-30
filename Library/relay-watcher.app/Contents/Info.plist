@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- The face of `relay autostart` in System Settings → Login Items: launchd shows the bundle's name
+         there, where a bare script would be shown by its interpreter, "python3". The work is bin/relay's. -->
+    <key>CFBundleName</key>
+    <string>relay-watcher</string>
+    <key>CFBundleDisplayName</key>
+    <string>relay-watcher</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.morr.relay</string>
+    <key>CFBundleExecutable</key>
+    <string>relay-watcher</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSUIElement</key>
+    <true/>
+</dict>
+</plist>
