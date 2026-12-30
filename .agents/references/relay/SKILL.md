@@ -1,0 +1,101 @@
+---
+name: relay
+description: How the home proxy relay for the phones and the MacBook is built and why — the chain phone → Keenetic → Mac Studio sing-box → ssh tunnel → VPS, the decisions behind each link (VLESS + Reality on 443, split routing on the server, FakeIP on the client, a hand-started relay), the invariants a change must keep, and the traps met while running it. Read before changing bin/relay, sing-box/*, the Keenetic forward or the client profiles, or when asked why the relay is shaped the way it is.
+---
+
+# relay
+
+The runbook with every command is `sing-box/README.md`; the usage text is the docstring of `bin/relay`.
+What they cannot say — why it is built this way, what must stay true, where it bites — is here.
+
+## What it is for
+
+Phones and a MacBook on Beeline in Tula: foreign sites are blocked or slowed down by the operator, while
+Russian services — banks, gosuslugi — must keep seeing a Russian address and must keep working when the
+foreign hop is down. The relay gives both at once and leaves the user one profile per device that works
+at home and away.
+
+## The chain
+
+```
+phone / MacBook ── VLESS + Reality + Vision, TCP 443 ──▶ Keenetic WAN 46.147.193.70 (Дом.ру)
+        Keenetic: forward WAN 443 → 192.168.1.125:2443 (hairpin at home)
+Mac Studio: sing-box 1.14 ──▶ socks 127.0.0.1:5555 ──▶ ssh -D via `ms` (launchd) ──▶ Linode Frankfurt ──▶ internet
+                  └─ .ru and Reddit: direct from the home address
+```
+
+The Mac Studio is the server: `relay up` starts it under `caffeinate -i -s`, so it does not sleep while
+the relay runs and sleeps like any Mac after `relay down`. Started by hand after every reboot — the owner's
+decision, no launchd daemon and no `pmset`. The Ethernet cable is part of the design: the Keenetic forward
+targets the wired address `.125`; the Mac's Wi-Fi is `.81` and nothing points at it.
+
+## Why this shape
+
+- **The foreign hop starts at home, not on the phone.** The phone talks to a Russian address that looks
+  like HTTPS to `www.microsoft.com` (Reality), so the operator sees domestic traffic; the VPS sees only
+  foreign traffic; `.ru` leaves from the home address. A direct phone → VPS
+  profile (SS2022 on the VPS) was the considered alternative and trades this away.
+- **VLESS + Reality + Vision on TCP 443.** Reality answers a probe with the genuine Microsoft TLS 1.3, so a
+  scanner finds a Microsoft server; Vision adds no fingerprint of its own and carries TCP only — hence UDP
+  is rejected on the client, QUIC falls back to TCP at once, and DNS is DoH through the tunnel. AAAA and
+  HTTPS records are answered empty: no IPv6 at home, and a dead AAAA behind the relay looks like a working
+  connection to the app.
+- **Port 2443 locally.** `puma-dev` holds `*:443` on the Mac; only the external port is visible to DPI, and
+  that one is 443.
+- **Split routing lives on the server** (`geosite-ru`, `geoip-ru` → direct), so one profile serves both
+  "at home" and "away": from home the WAN address is reached through the Keenetic's hairpin NAT, which
+  rewrites the client's source to the router's own `192.168.1.1` — `relay who` names the device by its
+  UUID and resolves the address through the router's NAT table, where the port is kept.
+- **FakeIP on the client.** The apps get placeholder addresses and the client swaps the name back in at
+  connect time, so the relay sees and routes by name. It is the only way a name reaches the server in
+  1.14: `sniff_override_destination` is dead there. The server's own `sniff` still finds the name in a
+  by-address connection (logged at debug only) and covers devices that have not picked up the profile.
+- **A device is a UUID** in `secrets/relay.env` (`RELAY_UUID_<NAME>`); the log names connections by it,
+  and `relay rotate` is what a lost phone costs: a new UUID, a new profile, nothing else.
+- **Profiles.** A QR carries a `sing-box://import-remote-profile` link to the LAN server (`relay qr`,
+  `relay serve`), and the device ends up with a Remote-type profile that refreshes from that address —
+  which is why the server's port sticks across runs. A file import gives a Local-type profile with no
+  URL to trust; the MacBook takes that one.
+- **KeenDNS is deferred**: the WAN address has been stable for weeks; if it drifts, `RELAY_SERVER` in
+  `relay.env` is the one line to edit, then the profiles are regenerated.
+
+## Invariants
+
+- Two checks before any traffic: Reality (key + `short_id`) then the VLESS UUID. `relay selftest` proves
+  a bad UUID is refused and logged with its source; a refused handshake shows as `⚠` in `relay who`.
+- Only WAN 443 is exposed. The socks and privoxy bind `127.0.0.1`; UPnP is deleted on the Keenetic; the
+  router's admin page stays reachable from the LAN (checked after every router change).
+- Client profiles keep: LAN direct (`ip_is_private`), UDP rejected, DoH through the relay, IPv4 only.
+- The Keenetic keeps: the Mac's address reserved, the forward on the WAN interface, no UPnP.
+- Secrets and the external address live only in `secrets/relay.env`; the repository is public.
+
+## Traps met
+
+- **KeeneticOS 4.3 web API.** `GET /auth` hands a challenge; the password goes back as
+  `sha256(challenge + md5(login:realm:password))`, both lowercase. `/rci/<cli path>` reads with GET, changes
+  with a POST of a flat JSON object — token arrays and nested trees are rejected. `show ip nat` is a
+  snapshot: trust a mapping only for a connection still open (`netstat` says which).
+- **sing-box 1.14.** `download_detour` is gone — rule-sets download through the tunnel via `http_clients`.
+  There is no `dns.strategy`: use predefined answers. Once fakeip is in play, `route.default_domain_resolver`
+  is required. The sniffed domain is logged at debug only, which is why the relay runs at that level and
+  rotates its log at 50 MB.
+- **A restart burst.** When the relay comes back, a client re-dials dozens of connections in one second
+  and some of its handshakes are refused as repeats; it retries and works. Harmless, and the only time
+  `⚠ home device (refused handshake)` is expected.
+- **A connection is logged before its handshake finishes**, so for a moment it has no user: `…` in the
+  output, not a stranger. A stranger is a refused one, with its address and operator.
+- **`relay down` then `relay up` at once**: the port sits in TIME_WAIT for a second; `port_free` binds
+  with `SO_REUSEADDR` and `relay up` waits, as sing-box itself binds.
+- **`HTTP_PROXY` is set on the Mac** (`127.0.0.1:8118`): calls to the router go with an empty
+  `ProxyHandler`, curl with `--noproxy '*'`.
+- **`caffeinate -i -s`** keeps the system awake but lets the display sleep; work outside `relay up`
+  carries its own `caffeinate`.
+
+## Where things live
+
+`bin/relay` (the script), `sing-box/README.md` (runbook, commands, Keenetic CLI lines for a rebuild),
+`sing-box/relay.json.tmpl` (server config, `{{RELAY_USERS}}` rendered from the env),
+`secrets/relay.env` (Reality keys, `short_id`, UUIDs, `RELAY_SERVER`, `KEENETIC_*`), `~/.config/sing-box`
+(symlink), `~/Library/Caches/relay/` (rendered config, pid, rule-set cache, served profiles),
+`~/Library/Logs/relay/sing-box.log`. The completion `_relay` sits beside `_pi-bolt` under
+`dotfiles/.oh-my-zsh/custom/completions/`.
