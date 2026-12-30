@@ -127,7 +127,9 @@ export default function (pi: ExtensionAPI) {
 		runningSubagents.clear();
 		agentRunning = false;
 		questionPending = false;
-		reportSubagentsRunning(false);
+		// pi-subagents emits this to a finished child's instance when it evicts its record,
+		// ten minutes on; the var is the owner's to write, for the parent's agents may still run.
+		if (wasOwner) reportSubagentsRunning(false);
 		render();
 		// The ctx is stale from here on, and the frame and restore timers would still call it.
 		ownsTerminal = false;

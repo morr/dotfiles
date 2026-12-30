@@ -27,6 +27,7 @@ The code shows what an extension would do; the terminal stream shows what it did
 ## What the TUI hides
 
 - Module-level state survives a session replacement (`pi-setup`, Packages and extensions), the old instance's `session_shutdown` coming before the new one's `session_start`: a per-session claim kept in a module flag is released in `session_shutdown`, or the replacement never takes it — state that belongs to one session lives in the factory closure, which runs per session.
+- A subagent's extensions get `session_shutdown` when pi-subagents evicts its record, ten minutes after it completed: a timeline clean for ten minutes can still turn red on the eleventh, so a key that follows a subagent waits past that minute (`pi-setup`, Subagent sessions, for the mechanism).
 - `pi -p` is not the TUI: no tty (`/dev/tty` fails with ENXIO), `ctx.mode` is `print`, `session_start` and `session_shutdown` still fire, a `/command` passed as the prompt reaches the model as text, and a command queued after settle may never run.
 - `ask_user_question` blocks inside the run: the answer returns as its tool result, and no `agent_settled` comes between the question and the answer.
 

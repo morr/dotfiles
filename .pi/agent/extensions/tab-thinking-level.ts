@@ -4,6 +4,17 @@
  * WezTerm keeps per-pane user vars (OSC 1337 SetUserVar) that are invisible in the
  * grid but reach `format-tab-title` as `pane.user_vars`, re-running it on change;
  * ~/.wezterm.lua colours the tab title by the `pi_thinking` var.
+ *
+ * A subagent loads the user's extensions into its own session, in this process, so this
+ * factory runs once more for it — and pi-subagents emits `session_shutdown` to that
+ * instance when it evicts the child's record, ten minutes after the child completed or at
+ * a session boundary. An instance that reported there wrote the child's level into the tab,
+ * and an empty one on that shutdown, which left the tab uncoloured until the next level
+ * change or a reload. So the var belongs to the session that started first: a later
+ * instance in the process reports nothing. The module is evaluated once per process while
+ * the factory runs again for every session replaced in it (a reload, a new session, a
+ * resume, a worktree fork), so the owner releases the claim on `session_shutdown` and the
+ * replacement takes it.
  */
 
 import { closeSync, openSync, writeSync } from "node:fs";
@@ -28,17 +39,27 @@ function report(level: string) {
 	}
 }
 
+let tabOwnerClaimed = false;
+
 export default function (pi: ExtensionAPI) {
+	let ownsTab = false;
+
 	pi.on("session_start", async () => {
+		if (tabOwnerClaimed) return;
+		tabOwnerClaimed = true;
+		ownsTab = true;
 		report(pi.getThinkingLevel());
 	});
 
 	pi.on("thinking_level_select", async (event) => {
-		report(event.level);
+		if (ownsTab) report(event.level);
 	});
 
 	// WezTerm keeps a user var for the pane's lifetime, so it survives pi itself.
 	pi.on("session_shutdown", async () => {
+		if (!ownsTab) return;
+		ownsTab = false;
+		tabOwnerClaimed = false;
 		report("");
 	});
 }
