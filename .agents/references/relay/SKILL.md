@@ -1,6 +1,6 @@
 ---
 name: relay
-description: How the home proxy relay for the phones and the MacBook is built and why — the chain phone → Keenetic → Mac Studio sing-box → ssh tunnel → VPS, the decisions behind each link (VLESS + Reality on 443, split routing on the server, FakeIP on the client, a hand-started relay), the invariants a change must keep, and the traps met while running it. Read before changing bin/relay, sing-box/*, the Keenetic forward or the client profiles, or when asked why the relay is shaped the way it is.
+description: How the home proxy relay for the phones and the MacBook is built and why — the chain phone → Keenetic → Mac Studio sing-box → ssh tunnel → VPS, the decisions behind each link (VLESS + Reality on 443, split routing on the server, FakeIP on the client, a relay started by launchd at login and by hand otherwise), the invariants a change must keep, and the traps met while running it. Read before changing bin/relay, sing-box/*, the Keenetic forward or the client profiles, or when asked why the relay is shaped the way it is.
 ---
 
 # relay
@@ -26,8 +26,9 @@ Mac Studio: sing-box 1.14 ──▶ socks 127.0.0.1:5555 ──▶ ssh -D via `m
 ```
 
 The Mac Studio is the server: `relay up` starts it under `caffeinate -i -s`, so it does not sleep while
-the relay runs and sleeps like any Mac after `relay down`. Started by hand after every reboot — the owner's
-decision, no launchd daemon and no `pmset`. The Ethernet cable is part of the design: the Keenetic forward
+the relay runs and sleeps like any Mac after `relay down`. launchd starts it at login (`com.morr.relay` runs
+`relay autostart`) and restarts it when it dies on its own; a hand `relay up` works the same, and `relay down` stays
+final until the next login. No `pmset`. The Ethernet cable is part of the design: the Keenetic forward
 targets the wired address `.125`; the Mac's Wi-Fi is `.81` and nothing points at it.
 
 ## Why this shape
@@ -105,6 +106,6 @@ targets the wired address `.125`; the Mac's Wi-Fi is `.81` and nothing points at
 with curses; `relay conns` prints one frame as text), `sing-box/README.md` (runbook, commands, Keenetic CLI lines for a rebuild),
 `sing-box/relay.json.tmpl` (server config, `{{RELAY_USERS}}` rendered from the env),
 `secrets/relay.env` (Reality keys, `short_id`, UUIDs, `RELAY_SERVER`, `KEENETIC_*`), `~/.config/sing-box`
-(symlink), `~/Library/Caches/relay/` (rendered config, pid, rule-set cache, served profiles),
+(symlink), `Library/LaunchAgents/com.morr.relay.plist` (the autostart; symlinked like the other agents), `~/Library/Caches/relay/` (rendered config, pid, rule-set cache, served profiles),
 `~/Library/Logs/relay/sing-box.log`. The completion `_relay` sits beside `_pi-bolt` under
 `dotfiles/.oh-my-zsh/custom/completions/`.

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """relay — proxy relay for iPhone/iPad: sing-box (VLESS + Reality) on this Mac → socks 127.0.0.1:5555
-(the launchd ssh tunnel to Frankfurt). Started by hand; lives under `caffeinate` exactly as long as it runs.
+(the launchd ssh tunnel to Frankfurt). Started by hand or by launchd at login (`relay autostart`); lives under
+`caffeinate` exactly as long as it runs.
 
   relay                       the live view, a full screen like htop: speed graph, active devices, and the
                               connections as a tree — a device over its connections; q quits. On a pipe: one frame
@@ -8,6 +9,8 @@
   relay init                  create secrets/relay.env with fresh keys (keeps an existing file)
   relay check                 render the server config and run `sing-box check`
   relay up / down / status    start / stop / show the relay
+  relay autostart             what launchd runs at login (com.morr.relay): wait for the tunnel, `up`, then stay
+                              beside the relay — a crash restarts it, `relay down` does not
   relay selftest              own server + client instances on spare ports: exit IP, .ru and reddit
                               go direct, everything else through the tunnel, a bad UUID is logged with its source
   relay hairpin               from the LAN, reach the relay through the router's WAN address (what phones do at home)
@@ -456,6 +459,7 @@ def cmd_down():
         PID_FILE.unlink(missing_ok=True)
         say("relay: not running")
         return
+    PID_FILE.unlink(missing_ok=True)      # first: `relay autostart` reads the file as "stopped by hand"
     os.killpg(pid, signal.SIGTERM)      # the whole group: caffeinate and sing-box under it
     for _ in range(50):
         if not alive(pid):
@@ -466,6 +470,23 @@ def cmd_down():
         time.sleep(0.5)
     PID_FILE.unlink(missing_ok=True)
     say("relay: down")
+
+
+def cmd_autostart():
+    socks = int(load_env()["RELAY_SOCKS_PORT"])
+    for _ in range(60):              # at login the ssh tunnel is another LaunchAgent, still dialing
+        if port_open("127.0.0.1", socks, 2):
+            break
+        time.sleep(1)
+    cmd_up()
+    while running_pid():             # `relay down` removes the pid file; a crash leaves it behind
+        time.sleep(2)
+    time.sleep(1)                     # `relay down && relay up` at once: the file comes back with a new pid
+    if running_pid():
+        return cmd_autostart()
+    if PID_FILE.exists():
+        die("the relay died on its own — restarting", 2)   # a non-zero exit: launchd runs this again
+    say("relay: autostart: stopped by hand, not restarting")
 
 
 def cmd_status():
@@ -1555,7 +1576,7 @@ def cmd_watch():
 
 
 COMMANDS = {"watch": lambda a: cmd_watch(), "conns": lambda a: cmd_conns(),
-            "init": lambda a: cmd_init(), "check": lambda a: cmd_check(), "up": lambda a: cmd_up(), "down": lambda a: cmd_down(),
+            "init": lambda a: cmd_init(), "check": lambda a: cmd_check(), "up": lambda a: cmd_up(), "down": lambda a: cmd_down(), "autostart": lambda a: cmd_autostart(),
             "status": lambda a: cmd_status(), "selftest": lambda a: cmd_selftest(), "hairpin": lambda a: cmd_hairpin(),
             "who": lambda a: cmd_who(int(a[0]) if a else 5), "log": lambda a: cmd_log(int(a[0]) if a else 50),
             "profile": lambda a: cmd_profile(a[0] if a else ""), "qr": lambda a: cmd_qr(a[0] if a else ""), "serve": lambda a: cmd_serve(a[0] if a else ""), "add": lambda a: cmd_add(a[0] if a else ""), "remove": lambda a: cmd_remove(a[0] if a else ""),

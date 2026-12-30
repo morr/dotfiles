@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.morr.relay</string>
+
+    <!-- bin/relay autostart: waits for the ssh tunnel (com.morr.ssh-tunnel), starts the relay under caffeinate,
+         then stays beside it. Exit 0 = stopped by `relay down`: not restarted. Exit 2 = the relay died: restarted. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/opt/homebrew/bin/python3</string>
+        <string>/Users/morr/dotfiles/bin/relay</string>
+        <string>autostart</string>
+    </array>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+
+    <key>ThrottleInterval</key>
+    <integer>30</integer>
+
+    <key>StandardOutPath</key>
+    <string>/Users/morr/Library/Logs/relay/autostart.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/morr/Library/Logs/relay/autostart.log</string>
+</dict>
+</plist>
