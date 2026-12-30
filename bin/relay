@@ -1062,9 +1062,22 @@ def duration(seconds):
     return f"{seconds // 86400}d{(seconds % 86400) // 3600:02d}h"
 
 
-def rate(arrow, n, unit="", width=12):
-    """`↓ 12.3 MB` right-aligned as one token, the arrow next to the digits"""
-    return f"{arrow} {human(n) + unit}".rjust(width)
+def amt(arrow, n):
+    """`↓ 12.3 MB` — a byte count with its arrow next to the digits"""
+    return f"{arrow} {human(n)}"
+
+
+def rate(arrow, n):
+    """`↓ 12.3 MB/s` — a per-second rate with its arrow next to the digits"""
+    return f"{arrow} {human(n)}/s"
+
+
+def peak(hist):
+    return f"peak {human(max(hist))}/s" if hist else ""
+
+
+def avg(hist):
+    return f"avg {human(sum(hist) / len(hist))}/s" if hist else ""
 
 
 def spark(values, width):
@@ -1307,55 +1320,78 @@ class Watch:
             self.sources_done = True
 
     def frame(self, w, h, info=""):
-        """The screen as lines of (style, text) — concatenated, plain text: summary, speed, users, the tree."""
+        """The screen as lines of (style, text) — concatenated, plain text: summary, speed, users, the tree.
+        Every block is laid out on one column grid, so the numbers stand in the same columns from the speed
+        lines down to the leaves; a narrow terminal keeps the first numeric column only."""
         out = []
 
         def line(*segs):
             out.append([s for s in segs if s[1]])
 
-        def block(label, rows):
-            for i, segs in enumerate(rows):
-                line(*(([("label", label)] if i == 0 else [("value", " " * len(label))]) + segs))
+        if w >= 130:
+            cols = {"label": 6, "name": 24, "text": w - 98, "via": 9, "n1": 12, "n2": 12, "n3": 14, "n4": 14, "age": 7}
+        else:
+            cols = {"label": 6, "name": 24, "text": max(12, w - 58), "via": 9, "n1": 12, "n2": 0, "n3": 0, "n4": 0, "age": 7}
+        keys = ("label", "name", "text", "via", "n1", "n2", "n3", "n4", "age")
 
+        def row(label, name, text, via, nums, age="", style=None, fill=False):
+            """one line of the grid: text cells cut to their column, numbers right-aligned behind a space;
+            fill pads the line to the full width — the header bar's background reaches the edge"""
+            style = style or {}
+            nums = list(nums) + [""] * (4 - len(nums))
+            cells = [("label", label), ("value", name), ("value", text), ("tunnel", via), ("down", nums[0]), ("up", nums[1]),
+                     ("down", nums[2]), ("up", nums[3]), ("dim", age)]
+            segs = []
+            for key, (default, s) in zip(keys, cells):
+                width = cols[key]
+                if not width:
+                    continue
+                s = s or ""
+                if key in ("label", "name", "text", "via"):
+                    s = s[:width].ljust(width)
+                else:
+                    s = (" " + s).rjust(width) if s else ""
+                segs.append((style.get(key, default), s))
+            if fill and segs:
+                style_, last = segs[-1]
+                segs[-1] = (style_, last + " " * max(0, w - sum(len(t) for _, t in segs)))
+            line(*segs)
+
+        wide = cols["n2"] > 0
         now = time.time()
         line(("label", "relay "), ("value", info), ("dim", f" · {time.strftime('%H:%M:%S')}"))
         if self.error:
             line(("warn", self.error), ("dim", "  — is the relay up? relay up"))
 
-        # speed: a sparkline per direction over the ticks so far, with avg / peak / total behind it
-        speed_rows = []
+        # speed: a sparkline per direction in the text column, the numbers in theirs — the totals and the
+        # rate of this tick, then under them the peak and the average over the window
+        hist_d, hist_u = [x[0] for x in self.hist], [x[1] for x in self.hist]
         down, up = self.hist[-1] if self.hist else (0.0, 0.0)
-        for label, arrow, cur, hist, total in (("SPEED ", "↓", down, [x[0] for x in self.hist], self.totals[0]),
-                                                ("", "↑", up, [x[1] for x in self.hist], self.totals[1])):
-            hist = list(hist)
-            if w >= 110:
-                tail = f"  avg {human(sum(hist) / len(hist)) if hist else '0 B'}/s · peak {human(max(hist)) if hist else '0 B'}/s · total {human(total)}"
-            else:
-                tail = f"  total {human(total)}"
-            graph = max(0, w - len(label) - 14 - len(tail))
-            speed_rows.append([("down" if arrow == "↓" else "up", f"{rate(arrow, cur, '/s')} "),
-                               ("value", spark(hist, graph)), ("dim", tail)])
-        block("SPEED ", speed_rows)
+        graph = cols["text"] - 1
+        row("SPEED ", "↓ download", spark(hist_d, graph), "",
+            [amt("↓", self.totals[0]), amt("↑", self.totals[1]), rate("↓", down), rate("↑", up)], style={"name": "down"})
+        if wide:
+            row("", "↑ upload", spark(hist_u, graph), "", ["", "", peak(hist_d), peak(hist_u)], style={"name": "up"})
+            row("", "", "", "", ["", "", avg(hist_d), avg(hist_u)])
+        else:
+            row("", "↑ upload", spark(hist_u, graph), "", [rate("↑", up)], style={"name": "up"})
 
         groups = self.groups()
-        user_rows = []
-        wide_users = w >= 110                                 # the speeds need room; the tree nodes carry them too
-        src_w = max(8, min(44 if wide_users else 60, w - (67 if wide_users else 41)))
-        for dev, lst in groups[:8]:
-            sp = self.speed_of(lst)
-            segs = [("device", f"{dev[:22]:<22} "), ("dim", f"{self.source_of(lst)[:src_w]:<{src_w}} "),
-                    ("value", f"{len(lst):>3} conn")]
-            if wide_users:
-                segs += [("down", "  " + rate("↓", sp[0], "/s")), ("up", "  " + rate("↑", sp[1], "/s"))]
-            user_rows.append(segs)
+        for i, (dev, lst) in enumerate(groups[:8]):
+            row("USERS " if i == 0 else "", dev, self.source_of(lst), f"{len(lst)} conn", self.nums(lst, wide), style={"name": "device"})
         if len(groups) > 8:
-            user_rows.append([("dim", f"… and {len(groups) - 8} more")])
-        block("USERS ", user_rows if user_rows else [[("dim", "none")]])
+            row("", "", f"… and {len(groups) - 8} more", "", [])
+        if not groups:
+            row("USERS ", "", "none", "", [])
 
+        line()
         n = sum(len(lst) for _, lst in groups)
         line(("label", "CONNECTIONS "), ("value", str(n)),
              ("dim", f" · ↓ {human(sum(c['down'] for lst in (l for _, l in groups) for c in lst))} · by {SORTS[self.sort]}"
-                      + (" · direct hidden" if self.hide_direct else "") + f" · every {self.interval:.0f}s"))
+                     + (" · direct hidden" if self.hide_direct else "") + f" · every {self.interval:.0f}s"))
+        bar = {k: "bar" for k in keys}                                   # the columns' names, as htop's header bar
+        nums = ["↓ total", "↑ total", "↓ rate", "↑ rate"] if wide else ["↓"]
+        row("", "device / time", "source / destination" if wide else "destination", "via/conns" if wide else "via", nums, "age", style=bar, fill=True)
 
         rows = self.rows()
         avail = max(0, h - len(out))
@@ -1367,41 +1403,42 @@ class Watch:
             self.first = sel - avail + 1
         shown = rows[self.first:self.first + avail]
         self.sel_lines = set()
-        wide = w >= 120
-        dest_w = max(12, min(56, w - (66 if wide else 50)))
         for k, (kind, dev, payload) in enumerate(shown):
             if kind == "device":
-                lst = payload
-                sp = self.speed_of(lst)
-                segs = [("dim", "▾ " if dev not in self.fold else "▸ "), ("device", f"{dev[:24]:<24} "),
-                        ("value", f"{len(lst):>3} conn  "), ("down", rate("↓", sp[0], "/s") + "  "), ("up", rate("↑", sp[1], "/s"))]
-                if w >= 100:
-                    segs.append(("dim", f"  {human(sum(c['down'] + c['up'] for c in lst))} total"))
+                row("▾ " if dev not in self.fold else "▸ ", dev, self.source_of(payload), f"{len(payload)} conn", self.nums(payload, wide),
+                    style={"name": "device"})
             else:
                 c, i, count = payload
                 sp = self.speed[c["id"]]
-                segs = [("dim", ("├─ " if i < count - 1 else "└─ ")), ("value", time.strftime("%H:%M:%S", time.localtime(c["start"])) + "  "),
-                        ("value", (c["host"] or c["ip"])[:dest_w].ljust(dest_w) + " "),
-                        ("tunnel" if c["via"] != "direct" else "direct", f"{c['via']:<8} "),
-                        ("down", rate("↓", c["down"], "", 11) + " ")]
-                if wide:
-                    segs += [("up", rate("↑", c["up"], "", 11) + " "), ("down", rate("↓", sp[0], "/s") + " ")]
-                segs.append(("dim", duration(now - c["start"])))
-            line(*segs)
+                nums = ([amt("↓", c["down"]), amt("↑", c["up"]), rate("↓", sp[0]), rate("↑", sp[1])] if wide
+                        else [amt("↓", c["down"])])
+                row("├─ " if i < count - 1 else "└─ ", time.strftime("%H:%M:%S", time.localtime(c["start"])),
+                    f"{c['host'] or c['ip']}:{c['port']}", c["via"], nums, duration(now - c["start"]),
+                    style={"via": "direct" if c["via"] == "direct" else "tunnel"})
             if k + self.first == sel:
                 self.sel_lines.add(len(out) - 1)
         return out
 
+    def nums(self, lst, wide):
+        """a device's numbers for the grid: what its connections carried, then what they carry now"""
+        sp = self.speed_of(lst)
+        if not wide:
+            return [rate("↓", sp[0])]
+        return [amt("↓", sum(c["down"] for c in lst)), amt("↑", sum(c["up"] for c in lst)), rate("↓", sp[0]), rate("↑", sp[1])]
+
 
 def _styles(curses):
-    styles = {"label": curses.A_BOLD, "device": curses.A_BOLD, "dim": curses.A_DIM, "value": 0, "sel": curses.A_REVERSE}
+    styles = {"label": curses.A_BOLD, "device": curses.A_BOLD, "dim": curses.A_DIM, "value": 0, "sel": curses.A_REVERSE,
+              "bar": curses.A_REVERSE | curses.A_BOLD}
     if curses.has_colors():
         curses.start_color()
         curses.use_default_colors()
         for i, fg in ((1, curses.COLOR_CYAN), (2, curses.COLOR_GREEN), (3, curses.COLOR_YELLOW), (4, curses.COLOR_RED)):
             curses.init_pair(i, fg, -1)
+        curses.init_pair(5, curses.COLOR_BLACK, curses.COLOR_GREEN)
         styles.update(down=curses.color_pair(1), up=curses.color_pair(1), tunnel=curses.color_pair(2),
-                      direct=curses.color_pair(3), warn=curses.color_pair(4) | curses.A_BOLD)
+                      direct=curses.color_pair(3), warn=curses.color_pair(4) | curses.A_BOLD,
+                      bar=curses.color_pair(5) | curses.A_BOLD)
     else:
         styles.update(down=0, up=0, tunnel=0, direct=0, warn=curses.A_BOLD)
     return styles
@@ -1420,9 +1457,10 @@ def _draw(scr, view, env, styles):
     for y, segs in enumerate(view.frame(w, h, relay_info(env))[:h]):
         x = 0
         sel = y in view.sel_lines
+        limit = w - 1 if y == h - 1 else w                  # the very last cell of the screen cannot be written
         for style, text in segs:
-            if x + len(text) >= w:                           # the last cell of the last line cannot be written
-                text = text[:max(0, w - 1 - x)]
+            if x + len(text) >= limit:
+                text = text[:max(0, limit - x)]
             try:
                 if text:
                     scr.addstr(y, x, text, styles.get(style, 0) | (styles["sel"] if sel else 0))
