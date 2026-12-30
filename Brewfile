@@ -104,6 +104,7 @@ cask 'karabiner-elements'
 cask 'krita'
 
 cask 'transmission'
+cask 'sfm' # sing-box for macOS (menu bar client) — the relay profile for a MacBook, see sing-box/README.md
 # cask 'windscribe'
 cask 'discord'
 cask 'toptracker'
