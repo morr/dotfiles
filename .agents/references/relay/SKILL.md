@@ -65,7 +65,10 @@ targets the wired address `.125`; the Mac's Wi-Fi is `.81` and nothing points at
   was the alternative for every app and costs FakeIP here, dnscrypt-proxy moved to 5353 as sing-box's
   upstream, rules keeping `ssh` and dnscrypt-proxy out of their own tunnel, and a Mac without network
   while the relay is down; an SFM client dialling `127.0.0.1:2443` is the extra link the owner rejected.
-  LAN addresses go direct from that entrance alone — the router's page opens through the proxy.
+  LAN addresses go direct from that entrance alone — the router's page opens through the proxy. The live view,
+  started in a terminal, is where a switched-off system proxy is caught: it asks once, for the network services
+  that have an address and do not lead to the entrance, and runs the same `apply.sh` on a yes. In a pipe it never
+  asks — `relay conns` is a frame, not a conversation.
 - **FakeIP on the client.** The apps get placeholder addresses and the client swaps the name back in at
   connect time, so the relay sees and routes by name. It is the only way a name reaches the server in
   1.14: `sniff_override_destination` is dead there. The server's own `sniff` still finds the name in a
@@ -140,6 +143,9 @@ targets the wired address `.125`; the Mac's Wi-Fi is `.81` and nothing points at
   RKN on the road to the VPS; the pipe whole — the VPS's own way to the host, or ssh. The speed round runs at the
   start and then every half an hour (the owner's cadence) and waits while the devices carry traffic; the tick never
   waits for it — the frame shows the last numbers.
+- **A pty test of the live view sits on its question** while the system proxy is off: the view waits for an answer
+  before the first frame. The answer typed ahead into the pty waits in the terminal's line buffer until
+  `input()` reads it, so a test writes `n` right after the spawn, before the question is drawn.
 
 ## Where things live
 

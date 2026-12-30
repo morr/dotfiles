@@ -1097,7 +1097,6 @@ def cmd_geo(ips):
 # The view joins the two and diffs the counters from tick to tick for the speeds.
 
 BLOCKS = "▁▂▃▄▅▆▇█"
-CLIPPED = "▔"                                          # a tick above the graph's scale: a thin line at the top
 SPEED_WINDOW = 120                                     # ticks kept for the sparkline
 TICK = 1.0                                             # seconds between the polls of the clash API
 SORTS = ("device", "bytes", "speed", "destination")
@@ -1160,7 +1159,7 @@ def spark(values, width):
     """one block per tick on a graph that starts right after its label and holds its whole width from the first
     tick — the places not ticked yet stay empty on the right, so the numbers after the graph stand still. The
     scale is the 95th percentile, not the peak: one burst must not flatten the rest to zero — a tick above the
-    scale is a thin line at the top, a zero a thin line at the bottom; the newest at the right of the data"""
+    scale is a full block, a zero a thin line at the bottom; the newest at the right of the data"""
     values = list(values)[-width:] if width > 0 else []
     pad = " " * max(0, width - len(values))
     if not values:
@@ -1169,7 +1168,7 @@ def spark(values, width):
     scale = ordered[int(0.95 * (len(ordered) - 1))]
     if scale <= 0:
         return BLOCKS[0] * len(values) + pad
-    return "".join(CLIPPED if v > scale else BLOCKS[min(7, int(v * 8 / scale))] for v in values) + pad
+    return "".join(BLOCKS[min(7, int(v * 8 / scale))] for v in values) + pad
 
 
 def api_get(path, env, timeout=3):
@@ -1932,6 +1931,51 @@ def cmd_conns():
     say("\n".join("".join(t for _, t in segs).rstrip() for segs in view.frame(w, 10_000, relay_info(env))))
 
 
+def network_services():
+    """the network services that have an address of their own now, in macOS's order of them — the ways the Mac's
+    traffic leaves. A service without an address (Wi-Fi not joined, a cable out) is not asked about"""
+    order = subprocess.run(["networksetup", "-listnetworkserviceorder"], capture_output=True, text=True).stdout
+    device_of = {name: device for name, device in
+                 re.findall(r"^\(\d+\) (\S.*?)\n\(Hardware Port: .*?, Device: (\w+)\)", order, re.M)}
+    addressed, device = set(), None
+    for line in subprocess.run(["ifconfig"], capture_output=True, text=True).stdout.splitlines():
+        head = re.match(r"^(\w+):", line)
+        if head:
+            device = head.group(1)
+        ip = re.match(r"\s+inet (\d+\.\d+\.\d+\.\d+)", line)
+        if device and ip and not ip.group(1).startswith(("127.", "169.254.")):
+            addressed.add(device)
+    return [s for s, d in device_of.items() if d in addressed and not s.startswith("*")]
+
+
+def system_proxy_off(service, port):
+    """whether the service's web proxies do not both lead to the relay's entrance: switched off, or left pointing
+    at another address"""
+    for flag in ("-getwebproxy", "-getsecurewebproxy"):
+        out = subprocess.run(["networksetup", flag, service], capture_output=True, text=True).stdout
+        fields = dict(line.split(": ", 1) for line in out.splitlines() if ": " in line)
+        if (fields.get("Enabled"), fields.get("Server"), fields.get("Port")) != ("Yes", "127.0.0.1", str(port)):
+            return True
+    return False
+
+
+def ask_system_proxy(env):
+    """the live view starts with the Mac's own way in: the services whose system proxy is off are named once,
+    and one answer turns it on for all of them — the same proxy/apply.sh as by hand. Only a terminal is asked:
+    in a pipe cmd_watch has already gone the way of cmd_conns"""
+    off = [s for s in network_services() if system_proxy_off(s, env["RELAY_MIXED_PORT"])]
+    if not off:
+        return
+    try:
+        answer = input(f"system proxy off on {', '.join(off)} — turn it on? [y/N] ").strip().lower()
+    except EOFError:
+        return
+    except KeyboardInterrupt:
+        raise SystemExit(130)
+    if answer in ("y", "yes"):
+        subprocess.run([str(DOTFILES / "proxy" / "apply.sh"), *off])
+
+
 def cmd_watch():
     env = load_env()
     if not (sys.stdout.isatty() and sys.stdin.isatty()):
@@ -1940,6 +1984,7 @@ def cmd_watch():
     view = Watch(env)
     view.start()
     try:
+        ask_system_proxy(env)
         curses.wrapper(_watch_loop, view, env)
     finally:
         view.stop()
