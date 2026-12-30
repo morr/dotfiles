@@ -2,7 +2,7 @@
 
 Системный HTTP/HTTPS-прокси — `127.0.0.1:1080`, вход `mixed` самого relay (`bin/relay`,
 `RELAY_MIXED_PORT`, только loopback). Трафик Mac попадает в те же правила, что и трафик
-телефонов: `.ru` и Reddit напрямую, серверы идентификации Apple напрямую, остальное через
+телефонов: `.ru`, Reddit и z.ai напрямую, серверы идентификации Apple напрямую, остальное через
 туннель `ssh -D 5555 airflow` (`Library/LaunchAgents/com.morr.ssh-tunnel.plist`).
 
 ```bash

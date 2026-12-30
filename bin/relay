@@ -13,7 +13,7 @@
   relay up / down / status    start / stop / show the relay
   relay autostart             what launchd runs at login (com.morr.relay): wait for the tunnel, `up`, then stay
                               beside the relay — a crash restarts it, `relay down` does not
-  relay selftest              own server + client instances on spare ports: exit IP, .ru and reddit
+  relay selftest              own server + client instances on spare ports: exit IP, .ru, reddit and z.ai
                               go direct, everything else through the tunnel, a bad UUID is logged with its source
   relay hairpin               from the LAN, reach the relay through the router's WAN address (what phones do at home)
   relay who [N]               devices seen in the last N minutes (default 5): by name, with the source address —
@@ -755,9 +755,11 @@ def cmd_selftest():
             ("phone: ya.ru (expect direct)", ["-x", f"socks5h://127.0.0.1:{srv_port + 10}", "https://ya.ru/"]),
             ("phone: www.reddit.com by name (expect direct)", ["-x", f"socks5h://127.0.0.1:{srv_port + 10}", "https://www.reddit.com/"]),
             ("phone: www.reddit.com by IP, name sniffed (expect direct)", ["-x", f"socks5://127.0.0.1:{srv_port + 10}", "https://www.reddit.com/"]),
+            ("phone: api.z.ai (expect direct)", ["-x", f"socks5h://127.0.0.1:{srv_port + 10}", "https://api.z.ai/"]),
             ("phone: github.com (expect tunnel)", ["-x", f"socks5h://127.0.0.1:{srv_port + 10}", "https://github.com/"]),
             ("Mac: ya.ru (expect direct)", ["-x", mac, "https://ya.ru/"]),
             ("Mac: gdmf.apple.com (expect direct)", ["-x", mac, "https://gdmf.apple.com/v2/pdv"]),
+            ("Mac: api.z.ai (expect direct)", ["-x", mac, "https://api.z.ai/"]),
             ("Mac: github.com (expect tunnel)", ["-x", mac, "https://github.com/"]),
             ("Mac: the router's page, LAN address (expect direct)", ["-x", mac, "http://192.168.1.1/"]),
         ]:

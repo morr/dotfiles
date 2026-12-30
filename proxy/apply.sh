@@ -1,7 +1,7 @@
 #!/bin/sh
 # System proxy of macOS: HTTP/HTTPS through the relay's own entrance on loopback (127.0.0.1:1080,
 # RELAY_MIXED_PORT in bin/relay), where the Mac's traffic meets the rules written for the phones —
-# .ru and Reddit direct, Apple's identity servers direct, everything else through the ssh tunnel.
+# .ru, Reddit and z.ai direct, Apple's identity servers direct, everything else through the ssh tunnel.
 # Idempotent, run as the user.
 #
 #   ./apply.sh              # Ethernet and Wi-Fi
@@ -13,7 +13,7 @@ set -eu
 services="${*:-Ethernet Wi-Fi}"
 port="${RELAY_MIXED_PORT:-1080}"
 # What macOS keeps to itself: mDNS names and link-local addresses never reach a proxy. Everything
-# else — the Apple list, .ru, Reddit — is decided by the relay, for every device at once (README.md).
+# else — the Apple list, .ru, Reddit, z.ai — is decided by the relay, for every device at once (README.md).
 bypass="*.local 169.254/16"
 
 for service in $services; do

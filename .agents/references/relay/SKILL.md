@@ -24,7 +24,7 @@ phone / MacBook ── VLESS + Reality + Vision, TCP 443 ──▶ Keenetic WAN 
         Keenetic: forward WAN 443 → 192.168.1.125:2443 (hairpin at home)
 Mac Studio: sing-box 1.14 ──▶ socks 127.0.0.1:5555 ──▶ ssh -D via `ms` (launchd) ──▶ Linode Frankfurt ──▶ internet
  this Mac ── HTTP/SOCKS 127.0.0.1:1080 (system proxy) ──▶ the same sing-box ─┘
-                  └─ .ru, Reddit and Apple's identity servers: direct from the home address
+                  └─ .ru, Reddit, z.ai and Apple's identity servers: direct from the home address
 ```
 
 The Mac Studio is the server: `relay up` starts it under `caffeinate -i -s`, so it does not sleep while
@@ -56,6 +56,8 @@ targets the wired address `.125`; the Mac's Wi-Fi is `.81` and nothing points at
   purpose, the update catalogue is throttled from Russia and needs the tunnel. The list was the macOS bypass
   of an earlier chain; as a relay rule it holds for every device, and macOS keeps only `*.local` and
   `169.254/16` — mDNS and link-local, no proxy's business.
+- **`z.ai` goes direct.** It is the model API pi itself talks to: it answers from Russia without the tunnel,
+  and that traffic stays clear of the ssh hop.
 - **This Mac's own traffic enters the relay through a `mixed` entrance on loopback** (`RELAY_MIXED_PORT`,
   1080; the system proxy of macOS, `proxy/apply.sh`). It catches what privoxy caught before — the apps that
   honour the system proxy or `HTTP_PROXY` — with no second process, no loops and no DNS re-plumbing: the
