@@ -17,6 +17,13 @@
 #   free to read: it is the human's page, and it points at the map. pi-setup-touch.py names the area
 #   "relay"; unlike pi-setup, it is reached by the gate alone, through a path as much as a command.
 #
+# - The terminal — .wezterm.lua, bin/wezterm-from-source and references/wezterm/ — is read and changed
+#   only after references/wezterm is read, beside pi-setup: its map says why the config is shaped this
+#   way (the keys routed by foreground process, the tab title as the session's status line, the layout
+#   saved and restored), what must stay true and where the build bites, none of which the config can
+#   say. pi-setup-touch.py names the area "terminal"; like the relay's, the map is reached by the gate,
+#   and editing it needs no read of it.
+#
 # - The pi setup — a change aimed at where pi's configuration lives, through a symlink
 #   from ~ as much as by its path in dotfiles, or an install command — is made only
 #   after pi-setup is read. bin/pi-setup-touch.py says which paths and commands count.
@@ -96,6 +103,7 @@ esac
 for area in $areas; do
   case "$area" in
     relay) case "$path" in */references/relay/*) ;; *) add relay ;; esac ;;   # the map itself is the way in
+    terminal) case "$path" in */references/wezterm/*) ;; *) add pi-setup; add wezterm ;; esac ;;
     extensions) add pi-setup; add pi-extension-debug ;;
     *) add pi-setup ;;
   esac
@@ -137,6 +145,9 @@ reason="Load the document first — it carries rules this session needs, and it 
 case " $missing " in
   *" relay "*)
     reason="$reason The relay's files are read and changed through its map: what the change keeps true is written there. Once it is made, update the map where it describes what you changed."
+    ;;
+  *" wezterm "*)
+    reason="$reason The terminal's files are read and changed through their map: what the change keeps true is written there. Once it is made, update the map where it describes what you changed."
     ;;
   *" pi-setup "*)
     reason="$reason The change touches the pi setup: $(printf '%s' "$areas" | tr '\n' ',' | sed 's/,$//'). Once it is made, update pi-setup where it describes what you changed."

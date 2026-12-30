@@ -26,7 +26,7 @@ AREAS = [
     ("layout", ("dotfiles/do_symlink",)),
     ("package patches", ("dotfiles/.pi/patches",)),
     ("pi config in dotfiles", ("dotfiles/.pi/",)),
-    ("terminal", ("dotfiles/.wezterm.lua", "dotfiles/bin/wezterm-from-source")),
+    ("terminal", ("dotfiles/.wezterm.lua", "dotfiles/bin/wezterm-from-source", "dotfiles/.agents/references/wezterm/")),
     ("shell", ("dotfiles/.zshrc", "dotfiles/.zshenv", "dotfiles/.oh-my-zsh/")),
     ("keyboard layout helper", ("dotfiles/bin/keyboard-layout",)),
     ("gate scripts", ("dotfiles/bin/skill-gate", "dotfiles/bin/pi-setup-touch")),
