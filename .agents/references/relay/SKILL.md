@@ -65,7 +65,9 @@ targets the wired address `.125`; the Mac's Wi-Fi is `.81` and nothing points at
   was the alternative for every app and costs FakeIP here, dnscrypt-proxy moved to 5353 as sing-box's
   upstream, rules keeping `ssh` and dnscrypt-proxy out of their own tunnel, and a Mac without network
   while the relay is down; an SFM client dialling `127.0.0.1:2443` is the extra link the owner rejected.
-  LAN addresses go direct from that entrance alone — the router's page opens through the proxy. The live view,
+  `*.local` names and LAN addresses go direct from that entrance alone — the router's page and the
+  worktree hosts (`/etc/hosts`, `bin/worktree-hosts`) open through the proxy: a `.local` name resolves
+  on the Mac, never by sshd at the far end of the tunnel, which knows nothing of the home network. The live view,
   started in a terminal, is where a switched-off system proxy is caught: it asks once, for the network services
   that have an address and do not lead to the entrance, and runs the same `apply.sh` on a yes. In a pipe it never
   asks — `relay conns` is a frame, not a conversation.
