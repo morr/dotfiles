@@ -825,11 +825,14 @@ def cmd_hairpin():
     if rc == 0:
         say(f"hairpin ok: {server}:443 answered with http {code} through the relay (TLS handshake with {sni} forwarded)")
     else:
-        say(f"hairpin FAILED (curl {rc}): {err[:200]}\n  — from the LAN the WAN address does not reach the relay; phones at home need a profile with 192.168.1.125")
+        # the hint names the address only where the relay runs: elsewhere this Mac's address is not what a phone needs
+        host = f"this Mac's LAN address {lan_ip()}" if running_pid() else "the relay Mac's LAN address"
+        say(f"hairpin FAILED (curl {rc}): {err[:200]}\n  — from the LAN the WAN address does not reach the relay; phones at home need a profile with {host}")
 
 
 ROUTER = "192.168.1.1"       # hairpin NAT: a home client hits the WAN address, the router puts its own address as the source
-LOCAL = "mac-studio"         # this Mac's own traffic: it enters through the loopback `mixed` entrance, from 127.0.0.1
+LOCAL = socket.gethostname().split(".")[0].lower()   # this Mac's own traffic: it enters through the loopback `mixed` entrance, from 127.0.0.1;
+                                                        # the name is the hostname (`scutil --get HostName`, ".local" dropped) — what `relay who` shows
 
 
 def src_label(ip):

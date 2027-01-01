@@ -4,7 +4,8 @@
 # `--include=*.rb` stay literals instead of killing the whole command line
 # (`== not found` / `no matches found` parse failures in agent session logs).
 # Interactive shells keep stock zsh behavior.
-. "$HOME/.cargo/env"
+# a Mac without cargo starts silently
+[ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
 
 if [[ ! -o interactive ]]; then
   unsetopt equals nomatch
