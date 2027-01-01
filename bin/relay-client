@@ -307,7 +307,7 @@ def ping_text(ms):
 
 
 def cmd_bar():
-    """the menu bar: `RU: 135ms · WWW: 691ms` — the two pings of relay-server's view measured from this Mac through the TUN
+    """the menu bar: `135ms · 691ms` — the two pings of relay-server's view measured from this Mac through the TUN
     (the time to the first byte): Runet on ya.ru, then the foreign internet; `n/a` when one did not answer. `relay off`
     when the daemon or the TUN is down. No colour: the numbers say it themselves. Only this line stands before the first `---`: SwiftBar
     cycles the menu bar text through every line of the first section, and the breakdown belongs in the menu"""
@@ -316,7 +316,7 @@ def cmd_bar():
     if running_pid() and tun_up():
         tunnel, _ = latency_for(HEALTH_TUNNEL)
         direct, _ = latency_for(HEALTH_DIRECT)
-        say(f"RU: {ping_text(direct)} · WWW: {ping_text(tunnel)}")
+        say(f"{ping_text(direct)} · {ping_text(tunnel)}")
         say("---")
         say(f"direct · runet · {ping_text(direct)} {item}")          # with an action: an item without one is greyed out
         say(f"tunnel · internet · {ping_text(tunnel)} {item}")

@@ -85,7 +85,8 @@ Studio's `.125`.
   the LAN is not routed into the TUN, so the leg to the relay cannot loop whatever the interface binding does.
   The item (`relay-client bar`, every 30 s) shows relay-server's two pings measured from this Mac through the TUN —
   the foreign internet on gstatic's `generate_204`, Runet on ya.ru, the time to the first byte, as one line,
-  `RU: 135ms · WWW: 691ms`, without colour, `n/a` for a ping without an answer: SwiftBar cycles the menu bar text through every line before the
+  `135ms · 691ms` (Runet first, then the foreign internet; the menu below names them), without colour, `n/a` for a
+  ping without an answer: SwiftBar cycles the menu bar text through every line before the
   first `---`, so the breakdown sits below it. Its Status and Log open a WezTerm window themselves (`relay-client show status|log`): SwiftBar's list of
   terminal apps is Terminal, iTerm and Kitty, and `terminal=true` would go to whichever of them is chosen there.
 - **FakeIP on the client.** The apps get placeholder addresses and the client swaps the name back in at
