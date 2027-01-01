@@ -158,6 +158,10 @@ Studio's `.125`.
   transport its own requests use — `httpProxy` is read once at start, so the old path goes only after the setting is
   changed and pi is resumed. Calls to the router go with an empty `ProxyHandler`, curl with `--noproxy '*'`. privoxy
   is gone: it was a bridge from 8118 to the entrance for processes that had memorised the old port.
+- **`sudo -n` needs the command named.** The sudo wrapper of `relay-client` once ran `sudo -n bootout …` without
+  `launchctl`: sudo found no such command, the error was swallowed, and `stop` said `down` while the daemon ran on —
+  Start / Stop / Restart that change nothing is the symptom. The wrapper passes `LAUNCHCTL`, and `stop` answers
+  `still running` with launchctl's own words when the daemon survives.
 - **A TUN client without interface binding loops into its own TUN.** With the server on the WAN address, sing-box's dial
   to it follows the default route into the TUN, is routed to vless again, and so round: 62 thousand connections in
   40 seconds and a dead network — identically under SFM and under a root sing-box on macOS 27, while the same profile

@@ -87,8 +87,8 @@ def sing_box_path():
 
 
 def sudo(*args):
-    # sudo -n: no password prompt — the lines in SUDOERS cover exactly these arguments
-    return subprocess.run(["sudo", "-n", *args], capture_output=True, text=True)
+    """`sudo -n launchctl …`: no password prompt — the lines in SUDOERS cover exactly these arguments, launchctl included"""
+    return subprocess.run(["sudo", "-n", LAUNCHCTL, *args], capture_output=True, text=True)
 
 
 def zapret_up():
@@ -221,9 +221,6 @@ def cmd_start():
             "uninstall it (sudo /opt/darkware-zapret/uninstall_easy.sh, then remove local.zapret-watchdog)")
     sudo("enable", f"system/{LABEL}")
     r = sudo("bootstrap", "system", str(PLIST))
-    if r.returncode != 0 and "password" in r.stderr:        # seen once, right after a sudo of the user's: a retry costs a second
-        time.sleep(1)
-        r = sudo("bootstrap", "system", str(PLIST))
     if r.returncode != 0 and "already" not in (r.stdout + r.stderr):
         die("launchctl bootstrap failed:\n" + (r.stdout + r.stderr).strip() + "\n(no passwordless right? sudo ~/dotfiles/bin/relay-client install)")
     if r.returncode != 0:
@@ -248,20 +245,24 @@ def cmd_start():
 
 
 def stop_quietly():
+    """disable + bootout; returns launchctl's stderr when the daemon is still there — never says down while it runs"""
     sudo("disable", f"system/{LABEL}")
-    sudo("bootout", "system", str(PLIST))
+    r = sudo("bootout", "system", str(PLIST))
     for _ in range(30):
-        if not tun_up():
-            return
+        if not running_pid() and not tun_up():
+            return None
         time.sleep(0.2)
+    return (r.stdout + r.stderr).strip() or "the daemon is still running"
 
 
 def cmd_stop():
     if not running_pid():
         say("relay-client: not running")
         return
-    stop_quietly()
-    say("relay-client: down" + ("" if tun_up() else ""))
+    why = stop_quietly()
+    if why:
+        die("relay-client: still running — " + why + "\n(no passwordless right? sudo ~/dotfiles/bin/relay-client install)")
+    say("relay-client: down")
 
 
 def cmd_restart():
