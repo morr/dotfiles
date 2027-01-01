@@ -2,8 +2,10 @@
 """relay-client — a Mac that stays home (the Mac Studio) routes all of its traffic through the home relay
 (bin/relay-server on the MacBook Pro): a sing-box TUN with the same VLESS + Reality client as the phones, run as
 a root LaunchDaemon (com.morr.relay-client), so no app needs a proxy setting — pi and Terminal included.
-The daemon is started and stopped from this script without a password: `install` writes five launchctl
-commands into /etc/sudoers.d/relay-client. SwiftBar shows the state in the menu bar (`bar`).
+The daemon is started and stopped from this script without a password: `install` writes the launchctl commands
+into /etc/sudoers.d/relay-client. zapret has no place beside the TUN (the DPI bypass of this Mac used to send every
+80/443 of the user's processes to tpws, which leaves by en0 — under the TUN that was a timeout on every HTTPS page;
+it is uninstalled): `start` refuses while tpws is running. SwiftBar shows the state in the menu bar (`bar`).
   relay-client                 state: the daemon, the TUN, the latency through the relay
   relay-client start           write the config, start the daemon, check DNS and HTTPS through the TUN —
                                a failed check stops the daemon again and prints the log (never left half up)
@@ -83,7 +85,11 @@ def sing_box_path():
 
 def sudo(*args):
     # sudo -n: no password prompt — the lines in SUDOERS cover exactly these arguments
-    return subprocess.run(["sudo", "-n", LAUNCHCTL, *args], capture_output=True, text=True)
+    return subprocess.run(["sudo", "-n", *args], capture_output=True, text=True)
+
+
+def zapret_up():
+    return bool(subprocess.run(["pgrep", "-x", "tpws"], capture_output=True, text=True).stdout.strip())
 
 
 # ---------------------------------------------------------------- config
@@ -201,6 +207,9 @@ def cmd_start():
     if running_pid():
         say("relay-client: already running")
         return
+    if zapret_up():       # its pf rules send every 80/443 to tpws, which bypasses the TUN: no HTTPS page answers under it
+        die("zapret's tpws is running on this Mac — under the TUN every HTTPS connection times out while it is; "
+            "uninstall it (sudo /opt/darkware-zapret/uninstall_easy.sh, then remove local.zapret-watchdog)")
     sudo("enable", f"system/{LABEL}")
     r = sudo("bootstrap", "system", str(PLIST))
     if r.returncode != 0 and "already" not in (r.stdout + r.stderr):

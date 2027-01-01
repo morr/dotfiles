@@ -157,6 +157,11 @@ Studio's `.125`.
   40 seconds and a dead network — identically under SFM and under a root sing-box on macOS 27, while the same profile
   as a plain `mixed` client worked. The client config binds its dials (`auto_detect_interface`), sends the server's
   address `direct`, and reaches the relay on its LAN address. The phone profiles are left as they are: SFI binds on its own.
+- **zapret cannot sit under the TUN.** The Studio used to run the darkware zapret (`tpws`, pf `route-to (lo0 127.0.0.1)` for every
+  80/443 of non-root processes; `/opt/darkware-zapret`, a watchdog of its own): its connections left by en0, so under the TUN every
+  HTTPS page timed out while ports 5223/5222 went through the tunnel — the whole Studio "without network" twice. It has nothing to do
+  under the TUN (the exit is abroad, Runet goes direct from the relay), and it is uninstalled; `relay-client start` refuses while `tpws`
+  runs. Every probe under the TUN ends with `relay-client stop` inside the probe itself.
 - **SFM on macOS 27 answers DNS in its first run only.** The system keeps the extension process alive after a tunnel
   stops, and every later start of it left DNS unanswered — three profiles, WAN address, `default_interface`, LAN address,
   alike — while the LAN server's leg was proven good (GitHub through the tunnel in the same seconds). SFM is gone from
