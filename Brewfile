@@ -22,7 +22,7 @@ brew 'wget'
 # brew 'asdf'
 brew 'gh' # github cli
 brew 'sing-box' # proxy relay for iPhone/iPad, see bin/relay
-brew 'qrencode' # QR codes for `relay qr` (import links for sing-box MT)
+brew 'qrencode' # QR codes for `relay-server qr` (import links for sing-box MT)
 
 brew 'overmind'
 brew 'tmux'
@@ -104,7 +104,7 @@ cask 'karabiner-elements'
 cask 'krita'
 
 cask 'transmission'
-cask 'sfm' # sing-box for macOS (menu bar client) — the relay profile for a MacBook, see sing-box/README.md
+cask 'sfm' # sing-box for macOS (menu bar client) — a MacBook that leaves home (Anna's); the Mac Studio at home runs bin/relay-client, see sing-box/README.md
 # cask 'windscribe'
 cask 'discord'
 cask 'toptracker'

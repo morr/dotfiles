@@ -1,6 +1,6 @@
 #!/bin/sh
-# System proxy of macOS, on the Mac that runs the relay (the Studio is an SFM client and keeps its proxy off):
-# HTTP/HTTPS through the relay's own entrance on loopback (127.0.0.1:1080, RELAY_MIXED_PORT in bin/relay),
+# System proxy of macOS, on the Mac that runs the relay (the Studio rides its own TUN, `bin/relay-client`, and keeps its proxy off):
+# HTTP/HTTPS through the relay's own entrance on loopback (127.0.0.1:1080, RELAY_MIXED_PORT in bin/relay-server),
 # where the Mac's traffic meets the rules written for the phones —
 # .ru, Reddit and z.ai direct, Apple's identity servers direct, everything else through the ssh tunnel.
 # Idempotent, run as the user.

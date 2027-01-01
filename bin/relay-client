@@ -1,0 +1,354 @@
+#!/usr/bin/env python3
+"""relay-client — a Mac that stays home (the Mac Studio) routes all of its traffic through the home relay
+(bin/relay-server on the MacBook Pro): a sing-box TUN with the same VLESS + Reality client as the phones, run as
+a root LaunchDaemon (com.morr.relay-client), so no app needs a proxy setting — pi and Terminal included.
+The daemon is started and stopped from this script without a password: `install` writes five launchctl
+commands into /etc/sudoers.d/relay-client. SwiftBar shows the state in the menu bar (`bar`).
+  relay-client                 state: the daemon, the TUN, the latency through the relay
+  relay-client start           write the config, start the daemon, check DNS and HTTPS through the TUN —
+                               a failed check stops the daemon again and prints the log (never left half up)
+  relay-client stop            stop the daemon (and no start at the next boot: `autostart on` undoes that)
+  relay-client restart         stop + start
+  relay-client autostart on|off   whether the TUN comes up by itself at boot (the default once installed)
+  relay-client profile         the sing-box config this Mac would run, after `sing-box check`
+  relay-client log [N]         the last N lines of the daemon's log (default 50)
+  relay-client bar             the SwiftBar menu: state and latency, start / stop / restart
+  relay-client install         (sudo, once) the LaunchDaemon and the sudoers lines; the first start is yours
+  relay-client uninstall       (sudo) stop the daemon, remove the LaunchDaemon and the sudoers lines
+Config: secrets/relay.env — the relay's own keys file, the same on every Mac: RELAY_UUID_<THIS MAC>,
+RELAY_REALITY_PUBLIC_KEY, RELAY_SHORT_ID, RELAY_SERVER_NAME, RELAY_SERVER (WAN) or RELAY_SERVER_LAN
+(the relay Mac's LAN address: a client that never leaves home connects there, and its leg to the relay
+cannot loop into its own TUN). Runtime in ~/Library/Caches/relay-client (the config, the FakeIP cache);
+log ~/Library/Logs/relay-client/sing-box.log.
+"""
+import ipaddress
+import json
+import os
+import plistlib
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+DOTFILES = Path(__file__).resolve().parent.parent
+ENV_FILE = DOTFILES / "secrets" / "relay.env"
+RUNTIME = Path.home() / "Library" / "Caches" / "relay-client"
+CONFIG = RUNTIME / "client.json"
+CACHE_DB = RUNTIME / "cache.db"
+LOG_FILE = Path.home() / "Library" / "Logs" / "relay-client" / "sing-box.log"
+LABEL = "com.morr.relay-client"
+PLIST = Path("/Library/LaunchDaemons") / f"{LABEL}.plist"
+SUDOERS = Path("/etc/sudoers.d/relay-client")
+LAUNCHCTL = "/bin/launchctl"
+LOCAL = socket.gethostname().split(".")[0].lower()      # the device name in relay.env: mac-studio → RELAY_UUID_MAC_STUDIO
+TUN_GW, TUN_DNS = "172.19.0.1", "172.19.0.2"
+FOREIGN = "https://api.z.ai/"         # abroad, through the relay — what pi talks to
+RUNET = "https://ya.ru/"              # Runet goes direct from the relay, through the same TUN
+DEFAULTS = {"RELAY_PORT": "2443", "RELAY_PUBLIC_PORT": "443", "RELAY_SERVER_NAME": "www.microsoft.com"}
+SUDO_COMMANDS = [        # exactly what `start`, `stop`, `restart` and `autostart` run with sudo -n
+    ["bootstrap", "system", str(PLIST)],
+    ["bootout", "system", str(PLIST)],
+    ["kickstart", "-k", f"system/{LABEL}"],
+    ["enable", f"system/{LABEL}"],
+    ["disable", f"system/{LABEL}"],
+]
+
+
+def say(*a):
+    print(*a, flush=True)
+
+
+def die(msg, code=1):
+    print("relay-client: " + msg, file=sys.stderr, flush=True)
+    sys.exit(code)
+
+
+def load_env():
+    env = dict(DEFAULTS)
+    for line in ENV_FILE.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        env[k.strip()] = v.strip().strip('"').strip("'")
+    return env
+
+
+def sing_box_path():
+    return shutil.which("sing-box") or next((p for p in ("/opt/homebrew/bin/sing-box", "/usr/local/bin/sing-box") if os.path.exists(p)), None) \
+        or die("sing-box is not installed: brew install sing-box")
+
+
+def sudo(*args):
+    # sudo -n: no password prompt — the lines in SUDOERS cover exactly these arguments
+    return subprocess.run(["sudo", "-n", LAUNCHCTL, *args], capture_output=True, text=True)
+
+
+# ---------------------------------------------------------------- config
+
+def build(env):
+    key = "RELAY_UUID_" + LOCAL.replace("-", "_").upper()
+    uuid = env.get(key) or die(f"no {key} in {ENV_FILE} — add the device on the relay Mac: relay-server add {LOCAL}, then copy the file here")
+    for k in ("RELAY_REALITY_PUBLIC_KEY", "RELAY_SHORT_ID"):
+        env.get(k) or die(f"{k} is not set in {ENV_FILE}")
+    lan = env.get("RELAY_SERVER_LAN", "")
+    if lan:                                   # this Mac never leaves home: the relay over the LAN
+        server, port = lan, env["RELAY_PORT"]
+    else:
+        server = env.get("RELAY_SERVER") or die("RELAY_SERVER (WAN) or RELAY_SERVER_LAN (the relay Mac's LAN address) is not set in relay.env")
+        port = env["RELAY_PUBLIC_PORT"]
+    rules = [{"action": "sniff"},
+             {"protocol": "dns", "action": "hijack-dns"},                      # the system resolver's queries too: it still names the router
+             {"ip_cidr": [str(ipaddress.ip_network(server))], "action": "route", "outbound": "direct"},   # the relay's own address never enters the TUN: no loop
+             {"ip_is_private": True, "action": "route", "outbound": "direct"},   # home LAN: router admin, the relay Mac, AirDrop
+             {"network": "udp", "port": 443, "action": "reject"},               # QUIC: fall back to TCP at once
+             {"network": "udp", "action": "reject"}]                           # Vision carries TCP only
+    return {
+        "log": {"level": "info", "timestamp": True},
+        "dns": {
+            "servers": [{"type": "https", "tag": "doh", "server": "1.1.1.1", "detour": "relay"},
+                        {"type": "fakeip", "tag": "fakeip", "inet4_range": "198.18.0.0/15", "inet6_range": "fc00::/18"}],
+            "rules": [{"query_type": "A", "server": "fakeip"},
+                      {"query_type": ["AAAA", "HTTPS"], "action": "predefined", "rcode": "NOERROR",   # IPv4 only: no IPv6 at home
+                       "answer": [], "ns": [], "extra": []}],
+            "final": "doh",
+        },
+        "experimental": {"cache_file": {"enabled": True, "store_fakeip": True, "path": str(CACHE_DB)}},   # placeholders survive a restart
+        "inbounds": [{"type": "tun", "tag": "tun",
+                      "address": [f"{TUN_GW}/30", "fdfe:dcba:9876::1/126"], "mtu": 1500,
+                      "auto_route": True, "strict_route": True}],
+        "outbounds": [
+            {"type": "vless", "tag": "relay", "server": server, "server_port": int(port),
+             "uuid": uuid, "flow": "xtls-rprx-vision",
+             "tls": {"enabled": True, "server_name": env["RELAY_SERVER_NAME"],
+                     "utls": {"enabled": True, "fingerprint": "chrome"},
+                     "reality": {"enabled": True, "public_key": env["RELAY_REALITY_PUBLIC_KEY"], "short_id": env["RELAY_SHORT_ID"]}}},
+            {"type": "direct", "tag": "direct"},
+        ],
+        "route": {"rules": rules, "final": "relay",
+                  "default_domain_resolver": "doh",        # required once fakeip is in play
+                  "auto_detect_interface": True},          # the relay's own dial leaves by the physical interface, not by the TUN
+    }
+
+
+def write_config(env):
+    cfg = build(env)
+    RUNTIME.mkdir(parents=True, exist_ok=True)
+    CONFIG.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
+    os.chmod(CONFIG, 0o600)
+    r = subprocess.run([sing_box_path(), "check", "-c", str(CONFIG)], capture_output=True, text=True)
+    if r.returncode != 0:
+        die("the config does not pass sing-box check:\n" + (r.stdout + r.stderr).strip())
+    return cfg
+
+
+# ---------------------------------------------------------------- state
+
+def running_pid():
+    out = subprocess.run(["pgrep", "-f", f"sing-box run -c {CONFIG}"], capture_output=True, text=True).stdout.split()
+    return int(out[0]) if out else None
+
+
+def tun_up():
+    return subprocess.run(["ifconfig"], capture_output=True, text=True).stdout.count(TUN_GW) > 0
+
+
+def curl(url, timeout=15):
+    r = subprocess.run(["curl", "-sS", "--noproxy", "", "--max-time", str(timeout), "-o", "/dev/null",
+                        "-w", "%{http_code} %{time_total}", url], capture_output=True, text=True)
+    code, _, secs = r.stdout.strip().partition(" ")
+    try:
+        return int(code), float(secs)
+    except ValueError:
+        return 0, float(timeout)
+
+
+def dns_ok(timeout=5):
+    r = subprocess.run(["dig", "+short", "+time=" + str(timeout), "+tries=1", "ya.ru"], capture_output=True, text=True)
+    return r.stdout.strip().startswith("198.18."), r.stdout.strip() or r.stderr.strip()
+
+
+def latency():
+    code, secs = curl(FOREIGN, 8)
+    return (round(secs * 1000) if code in (200, 301, 302, 403) else None), code
+
+
+def autostart_state():
+    out = subprocess.run([LAUNCHCTL, "print-disabled", "system"], capture_output=True, text=True).stdout
+    m = [l for l in out.splitlines() if LABEL in l]
+    return "off" if any('"disabled" => true' in l for l in m) else "on"
+
+
+# ---------------------------------------------------------------- commands
+
+def cmd_profile():
+    say(json.dumps(write_config(load_env()), indent=2, ensure_ascii=False))
+
+
+def cmd_start():
+    env = load_env()
+    cfg = write_config(env)
+    LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    if not PLIST.exists():
+        die(f"{PLIST} is not installed — once, with sudo: sudo ~/dotfiles/bin/relay-client install")
+    if running_pid():
+        say("relay-client: already running")
+        return
+    sudo("enable", f"system/{LABEL}")
+    r = sudo("bootstrap", "system", str(PLIST))
+    if r.returncode != 0 and "already" not in (r.stdout + r.stderr):
+        die("launchctl bootstrap failed:\n" + (r.stdout + r.stderr).strip() + "\n(no passwordless right? sudo ~/dotfiles/bin/relay-client install)")
+    if r.returncode != 0:
+        sudo("kickstart", "-k", f"system/{LABEL}")
+    for _ in range(50):                        # the TUN comes up in a second or two
+        if tun_up():
+            break
+        time.sleep(0.2)
+    if not tun_up():
+        stop_quietly()
+        die("the TUN did not come up in 10 s — stopped again:\n" + tail(20))
+    time.sleep(1)                              # the DoH server through the relay warms up
+    ok, answer = dns_ok()
+    fc, _ = curl(FOREIGN)
+    rc, _ = curl(RUNET)
+    if not (ok and fc in (200, 301, 302, 403) and rc in (200, 301, 302)):
+        stop_quietly()
+        die(f"through the TUN nothing answers — stopped again (dns {answer!r}, {FOREIGN} {fc}, {RUNET} {rc}):\n" + tail(25))
+    pid = running_pid()
+    say(f"relay-client: up (pid {pid}), server {cfg['outbounds'][0]['server']}:{cfg['outbounds'][0]['server_port']}, "
+        f"dns {answer}, {FOREIGN} {fc}; stop with: relay-client stop; log {LOG_FILE}")
+
+
+def stop_quietly():
+    sudo("disable", f"system/{LABEL}")
+    sudo("bootout", "system", str(PLIST))
+    for _ in range(30):
+        if not tun_up():
+            return
+        time.sleep(0.2)
+
+
+def cmd_stop():
+    if not running_pid():
+        say("relay-client: not running")
+        return
+    stop_quietly()
+    say("relay-client: down" + ("" if tun_up() else ""))
+
+
+def cmd_restart():
+    if running_pid():
+        stop_quietly()
+    cmd_start()
+
+
+def cmd_autostart(arg):
+    if not arg:
+        say(f"relay-client: autostart {autostart_state()}")
+        return
+    if arg not in ("on", "off"):
+        die("usage: relay-client autostart on|off")
+    sudo("enable" if arg == "on" else "disable", f"system/{LABEL}")
+    say(f"relay-client: autostart {arg}")
+
+
+def tail(n=50):
+    try:
+        return "\n".join(LOG_FILE.read_text().splitlines()[-n:])
+    except OSError:
+        return f"(no log yet: {LOG_FILE})"
+
+
+def cmd_log(n):
+    say(tail(n))
+
+
+def cmd_status():
+    pid = running_pid()
+    if not pid or not tun_up():
+        say(f"relay-client: down (daemon {'pid ' + str(pid) if pid else 'not running'}, TUN {'up' if tun_up() else 'down'})")
+        return
+    ms, code = latency()
+    ok, _ = dns_ok(3)
+    say(f"relay-client: up, pid {pid}, TUN {TUN_GW}, dns {'ok' if ok else 'FAIL'}, {FOREIGN} {code}"
+        + (f" in {ms} ms" if ms else "") + f"; autostart {autostart_state()}")
+
+
+def cmd_bar():
+    me = str(DOTFILES / "bin" / "relay-client")
+    item = f"| bash={me} refresh=true"
+    if running_pid() and tun_up():
+        ms, code = latency()
+        ms = ms or f"err {code}"
+        say(f"⬤ {ms} ms" if isinstance(ms, int) else f"⬤ {ms}")
+        say("---")
+        say(f"Stop {item} param1=stop")
+        say(f"Restart {item} param1=restart")
+    else:
+        say("○ relay off")
+        say("---")
+        say(f"Start {item} param1=start")
+    say(f"Status | bash={me} param1=status terminal=true")
+    say(f"Log | bash={me} param1=log param2=100 terminal=true")
+    say("---")
+    say("Config: " + str(CONFIG))
+
+
+def cmd_install():
+    if os.geteuid() != 0:
+        die("run with sudo: sudo ~/dotfiles/bin/relay-client install")
+    user = os.environ.get("SUDO_USER") or die("SUDO_USER is not set — run through sudo from your account")
+    import pwd
+    home = Path(pwd.getpwnam(user).pw_dir)
+    sb = sing_box_path()
+    cfg = home / "Library" / "Caches" / "relay-client" / "client.json"
+    log = home / "Library" / "Logs" / "relay-client" / "sing-box.log"
+    plist = {"Label": LABEL, "ProgramArguments": [sb, "run", "-c", str(cfg)],
+             "RunAtLoad": True, "KeepAlive": True, "ProcessType": "Background", "ThrottleInterval": 5,
+             "WorkingDirectory": str(cfg.parent), "StandardOutPath": str(log), "StandardErrorPath": str(log)}
+    PLIST.write_bytes(plistlib.dumps(plist))
+    os.chmod(PLIST, 0o644)
+    lines = [f"{user} ALL=(root) NOPASSWD: " + ", ".join(LAUNCHCTL + " " + " ".join(c) for c in SUDO_COMMANDS)]
+    text = "# relay-client: start / stop the TUN daemon without a password (dotfiles/bin/relay-client)\n" + "\n".join(lines) + "\n"
+    tmp = Path("/etc/sudoers.d/.relay-client.tmp")
+    tmp.write_text(text)
+    os.chmod(tmp, 0o440)
+    r = subprocess.run(["visudo", "-cf", str(tmp)], capture_output=True, text=True)
+    if r.returncode != 0:
+        tmp.unlink()
+        die("sudoers lines do not parse:\n" + (r.stdout + r.stderr).strip())
+    tmp.rename(SUDOERS)
+    say(f"relay-client: installed {PLIST}, {SUDOERS}; sing-box {sb}; log {log}")
+    say(f"now, as {user}: relay-client start")
+
+
+def cmd_uninstall():
+    if os.geteuid() != 0:
+        die("run with sudo: sudo ~/dotfiles/bin/relay-client uninstall")
+    subprocess.run([LAUNCHCTL, "bootout", "system", str(PLIST)], capture_output=True)
+    PLIST.unlink(missing_ok=True)
+    SUDOERS.unlink(missing_ok=True)
+    say("relay-client: uninstalled (the config and the log stay in your home)")
+
+
+COMMANDS = {"status": lambda a: cmd_status(), "start": lambda a: cmd_start(), "stop": lambda a: cmd_stop(),
+            "restart": lambda a: cmd_restart(), "autostart": lambda a: cmd_autostart(a[0] if a else ""),
+            "profile": lambda a: cmd_profile(), "log": lambda a: cmd_log(int(a[0]) if a else 50),
+            "bar": lambda a: cmd_bar(), "install": lambda a: cmd_install(), "uninstall": lambda a: cmd_uninstall()}
+
+
+def main():
+    args = sys.argv[1:]
+    cmd, rest = (args[0] if args else "status"), args[1:]
+    if cmd in ("-h", "--help", "help"):
+        say(__doc__)
+        return
+    if cmd not in COMMANDS:
+        die(f"unknown command {cmd!r}; see: relay-client help")
+    COMMANDS[cmd](rest)
+
+
+if __name__ == "__main__":
+    main()
