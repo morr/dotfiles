@@ -13,7 +13,6 @@
   "theme": "catppuccin-frappe",
   "packages": [
     "npm:pi-web-access",
-    "npm:pi-btw",
     "npm:pi-simplify",
     "npm:pi-powerline-footer",
     "npm:@tintinweb/pi-subagents",
