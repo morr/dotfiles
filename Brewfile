@@ -110,6 +110,7 @@ cask 'discord'
 cask 'toptracker'
 
 cask 'loop'
+cask 'swiftbar' # the menu bar; swiftbar/ in this repo is its plugin folder (relay-client.30s.sh — the relay's two pings)
 cask 'inkscape'
 
 # wezterm@nightly is installed, but /Applications/WezTerm.app is built from source:
