@@ -11,7 +11,7 @@
 #   under agents/ is read by the model the same way SKILL.md is. Code in a skill (scripts,
 #   schemas) is not gated — it is written by the rules of its language.
 #
-# - The relay — bin/relay, sing-box/ and references/relay/ — is read and changed only after
+# - The relay — bin/relay-server, bin/relay-client, sing-box/ and references/relay/ — is read and changed only after
 #   references/relay is read: its map says why it is shaped this way, what must stay true and where
 #   it bites, none of which the script and the runbook can say. The runbook sing-box/README.md stays
 #   free to read: it is the human's page, and it points at the map. pi-setup-touch.py names the area

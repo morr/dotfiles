@@ -1,37 +1,37 @@
 #!/usr/bin/env python3
-"""relay — proxy relay for iPhone/iPad: sing-box (VLESS + Reality) on this Mac → socks 127.0.0.1:5555
-(the launchd ssh tunnel to Frankfurt). Started by hand or by launchd at login (`relay autostart`); lives under
+"""relay-server — proxy relay for iPhone/iPad: sing-box (VLESS + Reality) on this Mac → socks 127.0.0.1:5555
+(the launchd ssh tunnel to Frankfurt). Started by hand or by launchd at login (`relay-server autostart`); lives under
 `caffeinate` exactly as long as it runs. The Mac's own traffic enters the same relay through a loopback
 `mixed` entrance (RELAY_MIXED_PORT, the system proxy of macOS) and meets the same rules as the phones.
 
-  relay                       the live view, a full screen like htop: uplinks (does the internet work through
+  relay-server                the live view, a full screen like htop: uplinks (does the internet work through
                               direct — Runet — and through socks — the foreign internet; does RKN cut them: a speed
                               round at the start and then every half an hour), speed graph, active
                               devices, and the connections as a tree — a device over the places it talks to,
                               connections to one address on one line; the keys sit in the bottom line,
                               q quits. On a pipe: one frame
-  relay conns                 one frame of the live view as plain text
-  relay init                  create secrets/relay.env with fresh keys (keeps an existing file)
-  relay check                 render the server config and run `sing-box check`
-  relay up / down / status    start / stop / show the relay
-  relay autostart             what launchd runs at login (com.morr.relay): wait for the tunnel, `up`, then stay
-                              beside the relay — a crash restarts it, `relay down` does not
-  relay selftest              own server + client instances on spare ports: exit IP, .ru, reddit and z.ai
+  relay-server conns                 one frame of the live view as plain text
+  relay-server init                  create secrets/relay.env with fresh keys (keeps an existing file)
+  relay-server check                 render the server config and run `sing-box check`
+  relay-server up / down / status    start / stop / show the relay
+  relay-server autostart             what launchd runs at login (com.morr.relay): wait for the tunnel, `up`, then stay
+                              beside the relay — a crash restarts it, `relay-server down` does not
+  relay-server selftest              own server + client instances on spare ports: exit IP, .ru, reddit and z.ai
                               go direct, everything else through the tunnel, a bad UUID is logged with its source
-  relay hairpin               from the LAN, reach the relay through the router's WAN address (what phones do at home)
-  relay who [N]               devices seen in the last N minutes (default 5): by name, with the source address —
+  relay-server hairpin               from the LAN, reach the relay through the router's WAN address (what phones do at home)
+  relay-server who [N]               devices seen in the last N minutes (default 5): by name, with the source address —
                               geo and operator for a public one, the LAN address and the router's name for one at
                               home (the router's NAT table; needs KEENETIC_PASSWORD in relay.env)
-  relay log [N]               last N lines of the log (default 50), one line per connection: device, from, to, via
-  relay profile <device>        print the sing-box MT (iOS) client profile
-  relay qr <device>             the same profile as an import QR code: served over HTTP on the LAN for 30 minutes
-  relay serve <device>          the same profile over HTTP on the LAN for 30 minutes, no QR: a profile already imported
+  relay-server log [N]               last N lines of the log (default 50), one line per connection: device, from, to, via
+  relay-server profile <device>        print the sing-box MT (iOS) client profile
+  relay-server qr <device>             the same profile as an import QR code: served over HTTP on the LAN for 30 minutes
+  relay-server serve <device>          the same profile over HTTP on the LAN for 30 minutes, no QR: a profile already imported
                                 from a QR (type Remote) picks the change up from there
-  relay qr stop                 stop that HTTP server earlier
-  relay add <device>            new device (a fresh UUID in relay.env; a running relay is restarted)
-  relay remove <device>         forget the device (a running relay is restarted)
-  relay rotate <device>        new UUID for the device (then `relay down && relay up`, new profile)
-  relay geo IP...             cached geo lookup
+  relay-server qr stop                 stop that HTTP server earlier
+  relay-server add <device>            new device (a fresh UUID in relay.env; a running relay is restarted)
+  relay-server remove <device>         forget the device (a running relay is restarted)
+  relay-server rotate <device>        new UUID for the device (then `relay-server down && relay-server up`, new profile)
+  relay-server geo IP...             cached geo lookup
 
 Files: dotfiles/sing-box/relay.json.tmpl (committed), dotfiles/secrets/relay.env (keys, git-ignored);
 runtime in ~/Library/Caches/relay (rendered config, pid, rule-set cache); log ~/Library/Logs/relay/sing-box.log.
@@ -69,7 +69,7 @@ RENDERED = RUNTIME / "relay.json"
 PID_FILE = RUNTIME / "relay.pid"
 GEO_CACHE = RUNTIME / "geo.json"
 GEO_TTL = 7 * 24 * 3600
-SERVE_DIR = RUNTIME / "serve"            # profiles offered over HTTP on the LAN (relay qr)
+SERVE_DIR = RUNTIME / "serve"            # profiles offered over HTTP on the LAN (relay-server qr)
 UI_STATE = RUNTIME / "ui.json"          # what the live view remembers between runs: the devices folded, the sort
 SERVE_PID = RUNTIME / "serve.pid"
 SERVE_ADDR = RUNTIME / "serve.addr"
@@ -93,7 +93,7 @@ DEFAULTS = {
     "RELAY_SERVER_NAME": "www.microsoft.com",   # Reality: SNI the phones send and the site a probe is shown
     "RELAY_SOCKS_PORT": "5555",
     "RELAY_LOG_LEVEL": "debug",       # the sniffed domain of a by-address connection is logged at debug only
-    "RELAY_API_PORT": "2445",       # clash API on loopback: the live connections and their counters for `relay`
+    "RELAY_API_PORT": "2445",       # clash API on loopback: the live connections and their counters for `relay-server`
     "RELAY_MIXED_PORT": "1080",    # HTTP + SOCKS on loopback: this Mac's own traffic, the system proxy of macOS
     "RELAY_ALLOW": "AS31133 Beeline VimpelCom ВымпелКом",   # operator markers; country must be RU as well
     "RELAY_VPS": "ms",      # the ssh alias of the VPS: the live view's speed round streams urandom from it — the tunnel's own pipe
@@ -108,7 +108,7 @@ def say(*a):
 
 
 def die(msg, code=1):
-    print("relay: " + msg, file=sys.stderr, flush=True)
+    print("relay-server: " + msg, file=sys.stderr, flush=True)
     sys.exit(code)
 
 
@@ -131,7 +131,7 @@ def need_secrets(env):
     if not devices(env):
         missing.append("RELAY_UUID_<device>")
     if missing:
-        die(f"{ENV_FILE} lacks {', '.join(missing)} — run: relay init")
+        die(f"{ENV_FILE} lacks {', '.join(missing)} — run: relay-server init")
 
 
 def device_key(device):
@@ -347,12 +347,12 @@ def cmd_init():
     }
     if not all(vals.values()):
         die("sing-box generate produced empty values:\n" + json.dumps(vals, indent=1))
-    lines = ["# relay keys — never committed (see .gitignore). Non-secret settings: defaults in bin/relay, override here.",
-             "# RELAY_SERVER=<home WAN IP or KeenDNS name> — the address the phones connect to (required for `relay profile`)"]
+    lines = ["# relay keys — never committed (see .gitignore). Non-secret settings: defaults in bin/relay-server, override here.",
+             "# RELAY_SERVER=<home WAN IP or KeenDNS name> — the address the phones connect to (required for `relay-server profile`)"]
     lines += [f"{k}={v}" for k, v in vals.items()]
     ENV_FILE.write_text("\n".join(lines) + "\n")
     os.chmod(ENV_FILE, 0o600)
-    say(f"written {ENV_FILE} (0600) — now add devices: relay add iphone-andrey")
+    say(f"written {ENV_FILE} (0600) — now add devices: relay-server add iphone-andrey")
 
 
 def cmd_remove(device):
@@ -366,26 +366,26 @@ def cmd_remove(device):
         cmd_down()
         cmd_up()
     else:
-        say("the relay is not running; it forgets the device at the next relay up")
+        say("the relay is not running; it forgets the device at the next relay-server up")
 
 
 def cmd_rotate(device):
     key = device_key(device)
     env = load_env()
     if not env.get(key):
-        die(f"no {key} in {ENV_FILE}; add the device first: relay add {device}")
+        die(f"no {key} in {ENV_FILE}; add the device first: relay-server add {device}")
     new = sing_box("generate", "uuid").stdout.strip()
     lines = [f"{key}={new}" if l.startswith(key + "=") else l for l in ENV_FILE.read_text().splitlines()]
     ENV_FILE.write_text("\n".join(lines) + "\n")
-    say(f"{key} rotated; if the relay runs: relay down && relay up; then a new profile: relay profile {device}")
+    say(f"{key} rotated; if the relay runs: relay-server down && relay-server up; then a new profile: relay-server profile {device}")
 
 
 def cmd_add(device):
     key = device_key(device)
     if not ENV_FILE.exists():
-        die(f"no {ENV_FILE}; run: relay init")
+        die(f"no {ENV_FILE}; run: relay-server init")
     if load_env().get(key):
-        say(f"{key} already exists; a new UUID: relay rotate {device}")
+        say(f"{key} already exists; a new UUID: relay-server rotate {device}")
         return
     new = sing_box("generate", "uuid").stdout.strip()
     ENV_FILE.write_text(ENV_FILE.read_text().rstrip("\n") + f"\n{key}={new}\n")
@@ -394,8 +394,8 @@ def cmd_add(device):
         cmd_down()
         cmd_up()
     else:
-        say("the relay is not running; it picks the device up at the next relay up")
-    say(f"profile: relay profile {device} > ~/Desktop/relay-{device}.json")
+        say("the relay is not running; it picks the device up at the next relay-server up")
+    say(f"profile: relay-server profile {device} > ~/Desktop/relay-{device}.json")
 
 
 def cmd_check():
@@ -406,7 +406,7 @@ def cmd_check():
 
 
 def rotate_log(limit=50 * 1024 * 1024, keep_days=30):
-    """At `relay up`, the one moment sing-box does not hold the file: lines older than keep_days are dropped,
+    """At `relay-server up`, the one moment sing-box does not hold the file: lines older than keep_days are dropped,
     a previous copy older than keep_days is deleted, and a log past limit bytes is kept as one previous copy."""
     try:
         prev = LOG_FILE.with_suffix(".log.1")
@@ -446,7 +446,7 @@ def cmd_up():
     need_secrets(env)
     pid = running_pid()
     if pid:
-        say(f"relay: already running (pid {pid})")
+        say(f"relay-server: already running (pid {pid})")
         return
     port, socks = int(env["RELAY_PORT"]), int(env["RELAY_SOCKS_PORT"])
     mixed = int(env["RELAY_MIXED_PORT"])
@@ -475,16 +475,16 @@ def cmd_up():
         if p.poll() is not None:
             die(f"sing-box exited at once (code {p.returncode}):\n" + "\n".join(tail(RUNTIME / "relay.out", 20)))
         die(f"started (pid {p.pid}) but port {port} is not answering after 20 s — see {LOG_FILE}")
-    say(f"relay: up (pid {p.pid}), :{port} → socks 127.0.0.1:{socks}; log {LOG_FILE}; stop with: relay down")
+    say(f"relay-server: up (pid {p.pid}), :{port} → socks 127.0.0.1:{socks}; log {LOG_FILE}; stop with: relay-server down")
 
 
 def cmd_down():
     pid = running_pid()
     if not pid:
         PID_FILE.unlink(missing_ok=True)
-        say("relay: not running")
+        say("relay-server: not running")
         return
-    PID_FILE.unlink(missing_ok=True)      # first: `relay autostart` reads the file as "stopped by hand"
+    PID_FILE.unlink(missing_ok=True)      # first: `relay-server autostart` reads the file as "stopped by hand"
     os.killpg(pid, signal.SIGTERM)      # the whole group: caffeinate and sing-box under it
     for _ in range(50):
         if not alive(pid):
@@ -494,7 +494,7 @@ def cmd_down():
         os.killpg(pid, signal.SIGKILL)
         time.sleep(0.5)
     PID_FILE.unlink(missing_ok=True)
-    say("relay: down")
+    say("relay-server: down")
 
 
 def cmd_autostart():
@@ -504,14 +504,14 @@ def cmd_autostart():
             break
         time.sleep(1)
     cmd_up()
-    while running_pid():             # `relay down` removes the pid file; a crash leaves it behind
+    while running_pid():             # `relay-server down` removes the pid file; a crash leaves it behind
         time.sleep(2)
-    time.sleep(1)                     # `relay down && relay up` at once: the file comes back with a new pid
+    time.sleep(1)                     # `relay-server down && relay-server up` at once: the file comes back with a new pid
     if running_pid():
         return cmd_autostart()
     if PID_FILE.exists():
         die("the relay died on its own — restarting", 2)   # a non-zero exit: launchd runs this again
-    say("relay: autostart: stopped by hand, not restarting")
+    say("relay-server: autostart: stopped by hand, not restarting")
 
 
 def cmd_status():
@@ -519,7 +519,7 @@ def cmd_status():
     port = int(env["RELAY_PORT"])
     pid = running_pid()
     if not pid:
-        say(f"relay: not running (port {port} {'open' if port_open('127.0.0.1', port, 0.5) else 'closed'})")
+        say(f"relay-server: not running (port {port} {'open' if port_open('127.0.0.1', port, 0.5) else 'closed'})")
         return
     etime = subprocess.run(["ps", "-o", "etime=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
     group = subprocess.run(["pgrep", "-g", str(pid)], capture_output=True, text=True).stdout.split()   # sing-box + its caffeinate
@@ -527,7 +527,7 @@ def cmd_status():
     held = [l for l in assertions.splitlines() if "caffeinate" in l.lower() and any(f"pid {p}(caffeinate)" in l for p in group)]
     kinds = ", ".join(sorted({k for l in held for k in re.findall(r"Prevent\w+", l)})) or "none"
     n = sum(peers(port).values())
-    say(f"relay: running, pid {pid}, up {etime}, port {port}, {n} connection(s)")
+    say(f"relay-server: running, pid {pid}, up {etime}, port {port}, {n} connection(s)")
     say(f"sleep assertions held by the relay's caffeinate: {kinds}")
     say(f"config: {RENDERED}; log: {LOG_FILE}")
 
@@ -583,7 +583,7 @@ def build_profile(env, device):
     key = device_key(device)
     need_secrets(env)
     if not env.get(key):
-        die(f"no {key} in {ENV_FILE} — add the device: relay add {device}")
+        die(f"no {key} in {ENV_FILE} — add the device: relay-server add {device}")
     server = env.get("RELAY_SERVER") or die("RELAY_SERVER is not set in secrets/relay.env — the address the phones connect to")
     profile = client_profile(env, env[key], server, int(env["RELAY_PUBLIC_PORT"]))
     tmp = RUNTIME / f"profile-{device}.json"
@@ -660,7 +660,7 @@ def stop_serve():
         os.kill(pid, signal.SIGTERM)
     for f in (SERVE_PID, SERVE_ADDR):
         f.unlink(missing_ok=True)
-    say("relay: LAN profile server " + ("stopped" if pid else "was not running"))
+    say("relay-server: LAN profile server " + ("stopped" if pid else "was not running"))
 
 
 def cmd_serve(device):
@@ -670,7 +670,7 @@ def cmd_serve(device):
     device_key(device)
     url, pid, ip, port = serve_profile(device, load_env())
     say(f"url:  {url}")
-    say(f"the LAN server (pid {pid}, {ip}:{port}) stops by itself in {SERVE_TTL // 60} min, or: relay qr stop")
+    say(f"the LAN server (pid {pid}, {ip}:{port}) stops by itself in {SERVE_TTL // 60} min, or: relay-server qr stop")
 
 
 def cmd_qr(device):
@@ -687,7 +687,7 @@ def cmd_qr(device):
     subprocess.run(["open", str(png)])
     say(f"link: {link}")
     say(f"QR:   {png} — opened in Preview; scan it in sing-box MT: Profiles → + → Scan QR Code (phone on the home Wi-Fi)")
-    say(f"the LAN server (pid {pid}, {ip}:{port}) stops by itself in {SERVE_TTL // 60} min, or: relay qr stop")
+    say(f"the LAN server (pid {pid}, {ip}:{port}) stops by itself in {SERVE_TTL // 60} min, or: relay-server qr stop")
 
 
 def curl(*args, body=False):
@@ -820,7 +820,7 @@ def cmd_hairpin():
     env = load_env()
     sni, server = env["RELAY_SERVER_NAME"], env.get("RELAY_SERVER") or die("RELAY_SERVER is not set in secrets/relay.env")
     if not running_pid():
-        say("relay: not running — start it first (relay up), the test needs something behind the forward")
+        say("relay-server: not running — start it first (relay-server up), the test needs something behind the forward")
     rc, code, err = curl("-k", "--resolve", f"{sni}:443:{server}", f"https://{sni}/")
     if rc == 0:
         say(f"hairpin ok: {server}:443 answered with http {code} through the relay (TLS handshake with {sni} forwarded)")
@@ -832,7 +832,7 @@ def cmd_hairpin():
 
 ROUTER = "192.168.1.1"       # hairpin NAT: a home client hits the WAN address, the router puts its own address as the source
 LOCAL = socket.gethostname().split(".")[0].lower()   # this Mac's own traffic: it enters through the loopback `mixed` entrance, from 127.0.0.1;
-                                                        # the name is the hostname (`scutil --get HostName`, ".local" dropped) — what `relay who` shows
+                                                        # the name is the hostname (`scutil --get HostName`, ".local" dropped) — what `relay-server who` shows
 
 
 def src_label(ip):
@@ -1028,7 +1028,7 @@ def cmd_who(minutes=5):
     env = load_env()
     port = int(env["RELAY_PORT"])
     pid = running_pid()
-    say(f"relay: {'running, pid ' + str(pid) if pid else 'not running'}; port {port}; {sum(peers(port).values())} open connection(s)")
+    say(f"relay-server: {'running, pid ' + str(pid) if pid else 'not running'}; port {port}; {sum(peers(port).values())} open connection(s)")
     conns, _ = parse_log(20000)
     seen = [c for c in conns if c["ts"] >= time.time() - minutes * 60]
     if not seen:
@@ -1093,7 +1093,7 @@ def cmd_geo(ips):
         say(f"{ip:<22} {e.get('countryCode', ''):<3} {e.get('city', ''):<16} {operator(e):<44} {flag(e, env)}")
 
 
-# ---------------------------------------------------------------- live view: `relay` without arguments
+# ---------------------------------------------------------------- live view: `relay-server` without arguments
 #
 # The clash API of the running sing-box (loopback, RELAY_API_PORT) lists the live connections with their byte
 # counters but not their users; the log names the user a moment after the connection opens, under its ports.
@@ -1421,7 +1421,7 @@ class Watch:
 
     def load_uplinks(self):
         """the last speed round, the last pings and the exit seen through the tunnel, from the previous run: the
-        view opens with them instead of blank — and `relay conns` has something to print without probing"""
+        view opens with them instead of blank — and `relay-server conns` has something to print without probing"""
         try:
             d = json.loads(UPLINK_STATE.read_text())
             health = d.get("health") or {}
@@ -1705,7 +1705,7 @@ class Watch:
         now = time.time()
         line(("label", "RELAY "), ("value", info), ("dim", f" · {time.strftime('%H:%M:%S')}"))
         if self.error:
-            line(("warn", self.error), ("dim", "  — is the relay up? relay up"))
+            line(("warn", self.error), ("dim", "  — is the relay-server up? relay-server up"))
         line()                                                   # the header stands apart from the grid
 
         # uplinks: does the internet work through each, does RKN cut it — direct over socks, a failed check on a
@@ -1999,7 +1999,7 @@ COMMANDS = {"watch": lambda a: cmd_watch(), "conns": lambda a: cmd_conns(),
             "who": lambda a: cmd_who(int(a[0]) if a else 5), "log": lambda a: cmd_log(int(a[0]) if a else 50),
             "profile": lambda a: cmd_profile(a[0] if a else ""), "qr": lambda a: cmd_qr(a[0] if a else ""), "serve": lambda a: cmd_serve(a[0] if a else ""), "add": lambda a: cmd_add(a[0] if a else ""), "remove": lambda a: cmd_remove(a[0] if a else ""),
             "rotate": lambda a: cmd_rotate(a[0] if a else ""),
-            "geo": lambda a: cmd_geo(a) if a else die("usage: relay geo IP...")}
+            "geo": lambda a: cmd_geo(a) if a else die("usage: relay-server geo IP...")}
 
 
 def main():
@@ -2009,7 +2009,7 @@ def main():
         say(__doc__)
         return
     if cmd not in COMMANDS:
-        die(f"unknown command {cmd!r}; see: relay help")
+        die(f"unknown command {cmd!r}; see: relay-server help")
     COMMANDS[cmd](rest)
 
 

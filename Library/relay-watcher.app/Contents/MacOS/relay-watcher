@@ -1,9 +1,9 @@
 #!/bin/sh
-# What launchd runs for com.morr.relay: the bundle around `relay autostart`, so that System Settings names
+# What launchd runs for com.morr.relay: the bundle around `relay-server autostart`, so that System Settings names
 # the background item "relay-watcher" — the interpreter's name is what a bare script shows there.
-# python3: Homebrew's where it is installed (either prefix), the system's otherwise — both run bin/relay.
+# python3: Homebrew's where it is installed (either prefix), the system's otherwise — both run bin/relay-server.
 for py in /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3; do
-    [ -x "$py" ] && exec "$py" "$HOME/dotfiles/bin/relay" autostart
+    [ -x "$py" ] && exec "$py" "$HOME/dotfiles/bin/relay-server" autostart
 done
 echo "relay-watcher: no python3 in /opt/homebrew/bin, /usr/local/bin, /usr/bin" >&2
 exit 1

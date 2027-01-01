@@ -1,11 +1,11 @@
-#compdef relay
+#compdef relay-server
 
-# Tab completion for `relay` (dotfiles/bin/relay), the proxy relay for the phones. The subcommands and
+# Tab completion for `relay-server` (dotfiles/bin/relay-server), the proxy relay for the phones. The subcommands and
 # their hints are taken from the usage text at the top of the script. The device names are not listed
 # here: they are read from secrets/relay.env at every Tab (its RELAY_UUID_<NAME> keys, named the way
-# the script names them), so a device added with `relay add` is offered by the next Tab.
+# the script names them), so a device added with `relay-server add` is offered by the next Tab.
 
-_relay() {
+_relay-server()) {
   local -a commands
   commands=(
     'init:create secrets/relay.env with fresh keys (keeps an existing file)'
@@ -13,7 +13,7 @@ _relay() {
     'up:start the relay'
     'down:stop the relay'
     'status:show the relay: running or not, pid, port, connections'
-    'watch:the live view, a full screen like htop (what a bare relay opens)'
+    'watch:the live view, a full screen like htop (what a bare relay-server opens)'
     'conns:one frame of the live view as plain text'
     'selftest:own server + client on spare ports: exit IP, what goes direct and what through the tunnel'
     'hairpin:reach the relay through the router'"'"'s WAN address, as the phones do at home'
@@ -24,7 +24,7 @@ _relay() {
     'serve:the profile over HTTP on the LAN for 30 minutes, no QR: a profile imported from a QR picks the change up'
     'add:new device: a fresh UUID in relay.env (a running relay is restarted)'
     'remove:forget the device (a running relay is restarted)'
-    'rotate:new UUID for the device (then relay down && relay up, new profile)'
+    'rotate:new UUID for the device (then relay-server down && relay-server up, new profile)'
     'geo:cached geo lookup'
     'help:show the usage text'
   )
@@ -32,12 +32,12 @@ _relay() {
   _arguments -C \
     '(- *)-h[show the usage text]' \
     '(- *)--help[show the usage text]' \
-    '1:relay command:->command' \
-    '*::relay argument:->argument'
+    '1:relay-server command:->command' \
+    '*::relay-server argument:->argument'
 
   case "$state" in
     command)
-      _describe -t commands 'relay command' commands
+      _describe -t commands 'relay-server command' commands
       ;;
     argument)
       case "$words[1]" in
@@ -87,7 +87,7 @@ _relay_device() {
 }
 
 _relay_qr_target() {
-  # what `relay qr` and `relay serve` take: a device, or `stop` for the LAN profile server
+  # what `relay-server qr` and `relay-server serve` take: a device, or `stop` for the LAN profile server
 
   local -a targets
   _relay_devices
@@ -120,4 +120,4 @@ _relay_lines() {
   _describe -t counts 'lines' counts
 }
 
-_relay "$@"
+_relay-server "$@"

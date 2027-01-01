@@ -2,8 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <!-- The face of `relay autostart` in System Settings → Login Items: launchd shows the bundle's name
-         there, where a bare script would be shown by its interpreter, "python3". The work is bin/relay's. -->
+    <!-- The face of `relay-server autostart` in System Settings → Login Items: launchd shows the bundle's name
+         there, where a bare script would be shown by its interpreter, "python3". The work is bin/relay-server's. -->
     <key>CFBundleName</key>
     <string>relay-watcher</string>
     <key>CFBundleDisplayName</key>
