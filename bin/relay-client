@@ -212,6 +212,9 @@ def cmd_start():
             "uninstall it (sudo /opt/darkware-zapret/uninstall_easy.sh, then remove local.zapret-watchdog)")
     sudo("enable", f"system/{LABEL}")
     r = sudo("bootstrap", "system", str(PLIST))
+    if r.returncode != 0 and "password" in r.stderr:        # seen once, right after a sudo of the user's: a retry costs a second
+        time.sleep(1)
+        r = sudo("bootstrap", "system", str(PLIST))
     if r.returncode != 0 and "already" not in (r.stdout + r.stderr):
         die("launchctl bootstrap failed:\n" + (r.stdout + r.stderr).strip() + "\n(no passwordless right? sudo ~/dotfiles/bin/relay-client install)")
     if r.returncode != 0:
