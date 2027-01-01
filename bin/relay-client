@@ -5,7 +5,8 @@ a root LaunchDaemon (com.morr.relay-client), so no app needs a proxy setting —
 The daemon is started and stopped from this script without a password: `install` writes the launchctl commands
 into /etc/sudoers.d/relay-client. zapret has no place beside the TUN (the DPI bypass of this Mac used to send every
 80/443 of the user's processes to tpws, which leaves by en0 — under the TUN that was a timeout on every HTTPS page;
-it is uninstalled): `start` refuses while tpws is running. SwiftBar shows the state in the menu bar (`bar`).
+it is uninstalled): `start` refuses while tpws is running. SwiftBar shows the state in the menu bar (`bar`): two pings
+as relay-server's view has — the foreign internet and Runet — and its Status and Log open in WezTerm (`show`).
   relay-client                 state: the daemon, the TUN, the latency through the relay
   relay-client start           write the config, start the daemon, check DNS and HTTPS through the TUN —
                                a failed check stops the daemon again and prints the log (never left half up)
@@ -14,7 +15,8 @@ it is uninstalled): `start` refuses while tpws is running. SwiftBar shows the st
   relay-client autostart on|off   whether the TUN comes up by itself at boot (the default once installed)
   relay-client profile         the sing-box config this Mac would run, after `sing-box check`
   relay-client log [N]         the last N lines of the daemon's log (default 50)
-  relay-client bar             the SwiftBar menu: state and latency, start / stop / restart
+  relay-client bar             the SwiftBar menu: two pings (tunnel · direct), start / stop / restart, Status, Log
+  relay-client show status|log the status or the log in a new WezTerm window (what the menu's Status and Log run)
   relay-client install         (sudo, once) the LaunchDaemon and the sudoers lines; the first start is yours
   relay-client uninstall       (sudo) stop the daemon, remove the LaunchDaemon and the sudoers lines
 Config: secrets/relay.env — the relay's own keys file, the same on every Mac: RELAY_UUID_<THIS MAC>,
@@ -46,8 +48,10 @@ SUDOERS = Path("/etc/sudoers.d/relay-client")
 LAUNCHCTL = "/bin/launchctl"
 LOCAL = socket.gethostname().split(".")[0].lower()      # the device name in relay.env: mac-studio → RELAY_UUID_MAC_STUDIO
 TUN_GW, TUN_DNS = "172.19.0.1", "172.19.0.2"
-FOREIGN = "https://api.z.ai/"         # abroad, through the relay — what pi talks to
-RUNET = "https://ya.ru/"              # Runet goes direct from the relay, through the same TUN
+HEALTH_TUNNEL = "https://www.gstatic.com/generate_204"   # the two pings of relay-server's view, measured from this Mac
+HEALTH_DIRECT = "https://ya.ru/"                         # through the TUN: the foreign internet, and Runet that the relay lets go direct
+PING_MS = {"direct": (50, 150), "tunnel": (300, 500)}   # the ping's colour as in relay-server: green under the first, yellow under the second, red from it
+WEZTERM = "/Applications/WezTerm.app/Contents/MacOS/wezterm"   # the CLI of the app built by wezterm-from-source
 DEFAULTS = {"RELAY_PORT": "2443", "RELAY_PUBLIC_PORT": "443", "RELAY_SERVER_NAME": "www.microsoft.com"}
 SUDO_COMMANDS = [        # exactly what `start`, `stop`, `restart` and `autostart` run with sudo -n
     ["bootstrap", "system", str(PLIST)],
@@ -162,10 +166,11 @@ def tun_up():
 
 
 def curl(url, timeout=15):
+    """the HTTP code and the time to the first byte, as relay-server measures its pings"""
     # --noproxy '*': past any HTTP_PROXY of the shell — the Studio's still names the entrance 1080 that is gone; '' would
     # make curl honour that proxy instead
     r = subprocess.run(["curl", "-sS", "--noproxy", "*", "--max-time", str(timeout), "-o", "/dev/null",
-                        "-w", "%{http_code} %{time_total}", url], capture_output=True, text=True)
+                        "-w", "%{http_code} %{time_starttransfer}", url], capture_output=True, text=True)
     code, _, secs = r.stdout.strip().partition(" ")
     try:
         return int(code), float(secs)
@@ -181,9 +186,19 @@ def dns_ok(timeout=5):
     return bool(answer), answer or r.stderr.strip()
 
 
+def latency_for(url):
+    """the whole time of one HTTPS request, or None when it did not answer — and curl's exit code"""
+    code, secs = curl(url, 8)
+    return (round(secs * 1000) if code in (204, 200, 301, 302, 403) else None), code
+
+
+def ping_colour(via, ms):
+    green, yellow = PING_MS[via]
+    return "green" if ms < green else "yellow" if ms < yellow else "red"
+
+
 def latency():
-    code, secs = curl(FOREIGN, 8)
-    return (round(secs * 1000) if code in (200, 301, 302, 403) else None), code
+    return latency_for(HEALTH_TUNNEL)
 
 
 def autostart_state():
@@ -228,14 +243,14 @@ def cmd_start():
         die("the TUN did not come up in 10 s — stopped again:\n" + tail(20))
     time.sleep(1)                              # the DoH server through the relay warms up
     ok, answer = dns_ok()
-    fc, _ = curl(FOREIGN)
-    rc, _ = curl(RUNET)
-    if not (ok and fc in (200, 301, 302, 403) and rc in (200, 301, 302)):
+    fc, _ = curl(HEALTH_TUNNEL)
+    rc, _ = curl(HEALTH_DIRECT)
+    if not (ok and fc == 204 and rc in (200, 301, 302)):
         stop_quietly()
-        die(f"through the TUN nothing answers — stopped again (dns {answer!r}, {FOREIGN} {fc}, {RUNET} {rc}):\n" + tail(25))
+        die(f"through the TUN nothing answers — stopped again (dns {answer!r}, {HEALTH_TUNNEL} {fc}, {HEALTH_DIRECT} {rc}):\n" + tail(25))
     pid = running_pid()
     say(f"relay-client: up (pid {pid}), server {cfg['outbounds'][0]['server']}:{cfg['outbounds'][0]['server_port']}, "
-        f"dns {answer}, {FOREIGN} {fc}; stop with: relay-client stop; log {LOG_FILE}")
+        f"dns {answer}, {HEALTH_TUNNEL} {fc}; stop with: relay-client stop; log {LOG_FILE}")
 
 
 def stop_quietly():
@@ -289,17 +304,24 @@ def cmd_status():
         return
     ms, code = latency()
     ok, _ = dns_ok(3)
-    say(f"relay-client: up, pid {pid}, TUN {TUN_GW}, dns {'ok' if ok else 'FAIL'}, {FOREIGN} {code}"
+    say(f"relay-client: up, pid {pid}, TUN {TUN_GW}, dns {'ok' if ok else 'FAIL'}, {HEALTH_TUNNEL} {code}"
         + (f" in {ms} ms" if ms else "") + f"; autostart {autostart_state()}")
 
 
 def cmd_bar():
+    """the menu bar: `⬤ 844 · 15 ms` — the foreign internet through the tunnel, then Runet, the two pings of relay-server's
+    view measured from this Mac through the TUN (the time to the first byte) — coloured
+    by the tunnel's, red when either has failed; `○ relay off` when the daemon or the TUN is down"""
     me = str(DOTFILES / "bin" / "relay-client")
     item = f"| bash={me} refresh=true"
     if running_pid() and tun_up():
-        ms, code = latency()
-        ms = ms or f"err {code}"
-        say(f"⬤ {ms} ms" if isinstance(ms, int) else f"⬤ {ms}")
+        tunnel, _ = latency_for(HEALTH_TUNNEL)
+        direct, _ = latency_for(HEALTH_DIRECT)
+        shown = [tunnel, direct]
+        colour = ping_colour("tunnel", tunnel) if None not in shown else "red"
+        say(f"⬤ {shown[0] or 'err'} · {shown[1] or 'err'} ms | color={colour}")
+        say(f"tunnel · internet · {tunnel or 'no answer'} | color={ping_colour('tunnel', tunnel) if tunnel else 'red'}")
+        say(f"direct · runet · {direct or 'no answer'} | color={ping_colour('direct', direct) if direct else 'red'}")
         say("---")
         say(f"Stop {item} param1=stop")
         say(f"Restart {item} param1=restart")
@@ -307,10 +329,18 @@ def cmd_bar():
         say("○ relay off")
         say("---")
         say(f"Start {item} param1=start")
-    say(f"Status | bash={me} param1=status terminal=true")
-    say(f"Log | bash={me} param1=log param2=100 terminal=true")
+    say(f"Status | bash={me} param1=show param2=status")
+    say(f"Log | bash={me} param1=show param2=log")
     say("---")
     say("Config: " + str(CONFIG))
+
+
+def cmd_show(what):
+    """the status or the log in a new WezTerm window, closed by a key press: SwiftBar's own list of terminal apps
+    is Terminal, iTerm and Kitty, so the menu's Status and Log open the window themselves (terminal=false)"""
+    me = str(DOTFILES / "bin" / "relay-client")
+    cmd = f"{me} {what} 100; echo; read -sk1 '?Press any key to close'" if what == "log" else f"{me} status; echo; read -sk1 '?Press any key to close'"
+    subprocess.run([WEZTERM, "start", "--cwd", str(Path.home()), "--", "/bin/zsh", "-lc", cmd])
 
 
 def cmd_install():
@@ -353,7 +383,8 @@ def cmd_uninstall():
 COMMANDS = {"status": lambda a: cmd_status(), "start": lambda a: cmd_start(), "stop": lambda a: cmd_stop(),
             "restart": lambda a: cmd_restart(), "autostart": lambda a: cmd_autostart(a[0] if a else ""),
             "profile": lambda a: cmd_profile(), "log": lambda a: cmd_log(int(a[0]) if a else 50),
-            "bar": lambda a: cmd_bar(), "install": lambda a: cmd_install(), "uninstall": lambda a: cmd_uninstall()}
+            "bar": lambda a: cmd_bar(), "show": lambda a: cmd_show(a[0] if a else "status"),
+            "install": lambda a: cmd_install(), "uninstall": lambda a: cmd_uninstall()}
 
 
 def main():

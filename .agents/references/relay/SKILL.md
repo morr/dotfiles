@@ -83,6 +83,10 @@ Studio's `.125`.
   `launchctl` commands without a password — start, stop, restart, autostart on and off — so an agent or SwiftBar
   (`swiftbar/relay-client.30s.sh`) drives it. The relay's address for this client is its LAN one (`RELAY_SERVER_LAN`):
   the LAN is not routed into the TUN, so the leg to the relay cannot loop whatever the interface binding does.
+  The item (`relay-client bar`, every 30 s) shows relay-server's two pings measured from this Mac through the TUN —
+  the foreign internet on gstatic's `generate_204`, Runet on ya.ru, the time to the first byte, coloured by the server's
+  thresholds. Its Status and Log open a WezTerm window themselves (`relay-client show status|log`): SwiftBar's list of
+  terminal apps is Terminal, iTerm and Kitty, and `terminal=true` would go to whichever of them is chosen there.
 - **FakeIP on the client.** The apps get placeholder addresses and the client swaps the name back in at
   connect time, so the relay sees and routes by name. It is the only way a name reaches the server in
   1.14: `sniff_override_destination` is dead there. The server's own `sniff` still finds the name in a
