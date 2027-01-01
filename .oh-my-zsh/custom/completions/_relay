@@ -1,0 +1,73 @@
+#compdef relay
+
+# Tab completion for `relay` (dotfiles/bin/relay): the data of relay-server read from the relay Mac over ssh
+# (the alias `mbp`). The subcommands are the read-only ones of the script; their hints follow its usage text.
+
+_relay() {
+  local -a commands
+  commands=(
+    'conns:one frame of the live view as plain text — for a pipe, not a terminal'
+    'status:running or not, pid, port, connections'
+    'who:devices seen in the last N minutes (default 5)'
+    'log:the last N lines of the log (default 50), one line per connection'
+    'geo:cached geo lookup on the relay Mac'
+    'uplinks:the last speed round and the two pings, from uplinks.json on the relay Mac'
+    'view:the live view itself, a full screen like htop, redrawn in real time over ssh -t (what a bare relay opens)'
+    'help:show the usage text'
+  )
+
+  _arguments -C \
+    '(- *)-h[show the usage text]' \
+    '(- *)--help[show the usage text]' \
+    '1:relay command:->command' \
+    '*::relay argument:->argument'
+
+  case "$state" in
+    command)
+      _describe -t commands 'relay command' commands
+      ;;
+    argument)
+      case "$words[1]" in
+        who)
+          _arguments '1:minutes:_relay_minutes'
+          ;;
+        log)
+          _arguments '1:lines:_relay_lines'
+          ;;
+        geo)
+          _arguments '*:host or IP:_hosts'
+          ;;
+        *)
+          _message -r 'no arguments'    # -r: shown even without a `format` style for messages
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_relay_minutes() {
+  local -a spans
+  spans=(
+    '5:the last 5 minutes (the default)'
+    '15:the last 15 minutes'
+    '60:the last hour'
+    '180:the last 3 hours'
+    '720:the last 12 hours'
+    '1440:the last 24 hours'
+  )
+  _describe -t spans 'minutes' spans
+}
+
+_relay_lines() {
+  local -a counts
+  counts=(
+    '50:50 lines (the default)'
+    '100:100 lines'
+    '200:200 lines'
+    '500:500 lines'
+    '1000:1000 lines'
+  )
+  _describe -t counts 'lines' counts
+}
+
+_relay "$@"

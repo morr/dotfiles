@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""relay — the data of relay-server, read from the relay Mac (the MacBook Pro, `mbp` over ssh) on a Mac that
+is only a client of it — the Mac Studio. relay-server has no HTTP API: its data is the output of its own
+commands, so `relay` runs them over ssh and prints what they print. Only the commands that read are here;
+the relay is changed on the relay Mac itself (`ssh mbp relay-server up`).
+  relay                        the live view itself, a full screen like htop, as on the relay Mac (`view`)
+  relay view                   the same: relay-server's live view over ssh with a terminal (`ssh -t`), redrawn in real time
+  relay conns                  one frame of the live view as plain text: uplinks, speed, devices, connections — for a pipe, not a terminal
+  relay status                 running or not, pid, port, connections
+  relay who [N]                devices seen in the last N minutes (default 5)
+  relay log [N]                the last N lines of the log (default 50), one line per connection
+  relay geo IP...              cached geo lookup on the relay Mac
+  relay uplinks                the last speed round and the two pings of the live view, from uplinks.json on the relay Mac
+  relay view                   the live view itself, a full screen like htop, over ssh with a terminal (`ssh -t`)
+  relay help                   this text
+Config: secrets/relay.env — RELAY_SSH_HOST (the alias in ~/.ssh/config, default `mbp`), RELAY_SERVER_BIN
+(relay-server's path on the relay Mac, default ~/dotfiles/bin/relay-server).
+"""
+import json
+import os
+import shlex
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+DOTFILES = Path(__file__).resolve().parent.parent
+ENV_FILE = DOTFILES / "secrets" / "relay.env"
+DEFAULTS = {"RELAY_SSH_HOST": "mbp", "RELAY_SERVER_BIN": "~/dotfiles/bin/relay-server"}
+REMOTE_PATH = "/usr/local/bin:/opt/homebrew/bin:$PATH"    # an ssh command runs with a bare PATH; the relay Mac keeps sing-box in /usr/local/bin
+REMOTE_RUNTIME = "~/Library/Caches/relay"                 # relay-server's RUNTIME on the relay Mac
+UPLINK_STATE = "uplinks.json"                             # there: the last speed round and the two pings
+# command → how relay-server is told about it: (relay-server subcommand, takes a count argument)
+READ_COMMANDS = {"conns": ("conns", False), "status": ("status", False), "who": ("who", True), "log": ("log", True), "geo": ("geo", False)}
+
+
+def die(msg, code=1):
+    print("relay: " + msg, file=sys.stderr, flush=True)
+    sys.exit(code)
+
+
+def load_env():
+    """defaults < secrets/relay.env < the shell's environment (a try with another host: RELAY_SSH_HOST=x relay status)"""
+    env = dict(DEFAULTS)
+    if ENV_FILE.exists():
+        for line in ENV_FILE.read_text().splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            env[k.strip()] = v.strip().strip('"').strip("'")
+    for k in DEFAULTS:
+        if os.environ.get(k):
+            env[k] = os.environ[k]
+    return env
+
+
+def ssh(host, *args, tty=False):
+    """ssh to the relay Mac; a host that does not answer is named, not shown as ssh's own error alone"""
+    cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", *(["-t"] if tty else []), host, *args]
+    r = subprocess.run(cmd)
+    if r.returncode == 255:
+        die(f"the relay Mac `{host}` does not answer over ssh (is it awake, on the LAN, in ~/.ssh/config?)", 255)
+    sys.exit(r.returncode)
+
+
+def remote_quote(path):
+    """A path for the remote shell: a leading `~/` is expanded there ($HOME in double quotes — shlex would quote
+    the tilde into a literal), the rest quoted as shlex does"""
+    if path.startswith("~/"):
+        return '"$HOME/' + path[2:].replace('"', '\\"') + '"'
+    return shlex.quote(path)
+
+
+def remote(env, *args):
+    return ssh(env["RELAY_SSH_HOST"], f"PATH={REMOTE_PATH} {remote_quote(env['RELAY_SERVER_BIN'])} {shlex.join(args)}")
+
+
+def human(n):
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if abs(n) < 1000 or unit == "TB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1000
+
+
+def cmd_uplinks(env):
+    text = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", env["RELAY_SSH_HOST"],
+                           f"cat {REMOTE_RUNTIME}/{UPLINK_STATE}"], capture_output=True, text=True)
+    if text.returncode == 255:
+        die(f"the relay Mac `{env['RELAY_SSH_HOST']}` does not answer over ssh (is it awake, on the LAN, in ~/.ssh/config?)", 255)
+    if text.returncode:
+        die(f"no {UPLINK_STATE} on the relay Mac — the live view writes it at its first speed round:\n{text.stderr.strip()}")
+    up = json.loads(text.stdout)
+    round_, health = up.get("round", {}), up.get("health", {})
+
+    def ping(name):                      # the two pings of the live view: ok and the time to the first byte, or the error
+        h = health.get(name) or {}
+        return f"ok · {h['ms']} ms" if h.get("ok") else (h.get("err") or "no answer")
+
+    def speed(name):                     # the last speed round
+        s = round_.get(name) or {}
+        return f"{human(s['bps'])}/s" if s.get("bps") else (s.get("err") or "not measured")
+
+    when = lambda t: time.strftime("%H:%M", time.localtime(t)) if t else "—"
+    print(f"UPLINKS direct · runet      {ping('direct'):<28} {speed('direct')}")
+    print(f"        socks · internet  {ping('socks'):<28} {speed('socks')}")
+    pipe = round_.get("pipe") or {}
+    print(f"        pipe  · VPS       {'':<28} {speed('pipe')}")
+    print(f"exit {round_.get('exit') or up.get('exit') or '—'} · speed round {when(round_.get('t'))} · pings {when(max((h.get('t') or 0) for h in health.values()) if health else None)}")
+
+
+def main():
+    args = sys.argv[1:]
+    if args and args[0] in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return
+    env = load_env()
+    cmd, rest = (args[0] if args else "view"), args[1:]
+    if cmd == "view":
+        ssh(env["RELAY_SSH_HOST"], f"PATH={REMOTE_PATH} {remote_quote(env['RELAY_SERVER_BIN'])} watch", tty=True)
+    elif cmd == "uplinks":
+        cmd_uplinks(env)
+    elif cmd in READ_COMMANDS:
+        sub, count = READ_COMMANDS[cmd]
+        if count:                       # `who N` / `log N`: one number or none
+            if len(rest) > 1 or rest and not rest[0].isdigit():
+                die(f"usage: relay {cmd} [{'minutes' if cmd == 'who' else 'lines'}]")
+        elif rest and cmd != "geo":    # `geo` takes every word; conns and status take none
+            die(f"usage: relay {cmd}")
+        remote(env, sub, *rest)
+    else:
+        die(f"unknown command '{cmd}' — relay reads; the relay is changed on the relay Mac: ssh {env['RELAY_SSH_HOST']} relay-server {cmd}\nsee: relay help")
+
+
+if __name__ == "__main__":
+    main()

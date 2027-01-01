@@ -1,6 +1,6 @@
 ---
 name: relay
-description: How the home proxy relay for the phones, the MacBook and the Mac Studio is built and why — the chain phone → Keenetic → the MacBook Pro's sing-box → ssh tunnel → VPS, the decisions behind each link (VLESS + Reality on 443, split routing and the exceptions list on the server, FakeIP on the client, a relay started by launchd at login and by hand otherwise, the relay Mac's own traffic through a loopback entrance, the Mac Studio as a TUN client of its own — a root LaunchDaemon started from the terminal), the invariants a change must keep, and the traps met while running it. Read before changing bin/relay-server, bin/relay-client, sing-box/*, proxy/*, swiftbar/relay-client*, the Keenetic forward or the client profiles, or when asked why the relay is shaped the way it is.
+description: How the home proxy relay for the phones, the MacBook and the Mac Studio is built and why — the chain phone → Keenetic → the MacBook Pro's sing-box → ssh tunnel → VPS, the decisions behind each link (VLESS + Reality on 443, split routing and the exceptions list on the server, FakeIP on the client, a relay started by launchd at login and by hand otherwise, the relay Mac's own traffic through a loopback entrance, the Mac Studio as a TUN client of its own — a root LaunchDaemon started from the terminal), the invariants a change must keep, and the traps met while running it. Read before changing bin/relay-server, bin/relay-client, bin/relay, sing-box/*, proxy/*, swiftbar/relay-client*, the Keenetic forward or the client profiles, or when asked why the relay is shaped the way it is.
 ---
 
 # relay
@@ -76,6 +76,7 @@ Studio's `.125`.
   started in a terminal, is where a switched-off system proxy is caught: it asks once, for the network services
   that have an address and do not lead to the entrance, and runs the same `apply.sh` on a yes. In a pipe it never
   asks — `relay-server conns` is a frame, not a conversation.
+- **The Studio reads the relay's data over ssh, as `bin/relay`.** relay-server has no HTTP API — its data is the output of its commands — so `relay <cmd>` runs `relay-server <cmd>` on the relay Mac and prints what it prints; without an argument the live view itself over `ssh -t` — the terminal is allocated, so the screen redraws on the Studio as on the relay Mac — then `conns` (one frame as text, for a pipe: in a terminal its columns wrap into a mess), `status`, `who`, `log`, `geo` and `uplinks` (a summary of `uplinks.json` on the relay Mac). The read commands only, the relay is changed on its own Mac. The relay Mac is the alias `mbp` in `~/.ssh/config`; its hostname stays `mbp13` — the device name in the log. An ssh command runs with a bare PATH, so the remote line carries the Homebrew and `/usr/local` prefixes ahead of it, and the `~` of the script's path is left for the remote shell to expand — `shlex` would quote it into a literal.
 - **The Studio's TUN is a root LaunchDaemon, not a Network Extension.** SFM gave the Studio the same TUN as the phones
   and took away every handle: a TCC-protected profile store, no way in from a terminal, and on macOS 27 an extension
   that stopped reading packets after its first stop (the traps). `bin/relay-client` runs the Homebrew sing-box as
@@ -215,7 +216,7 @@ Studio's `.125`.
 
 ## Where things live
 
-The relay runs on the MacBook Pro `mbp13` (Intel, macOS 14.5, Wi-Fi `.148`, on AC): its `~/dotfiles` is a clone of
+The relay runs on the MacBook Pro `mbp13` (Intel, macOS 14.5, Wi-Fi `.148`, on AC; over ssh the alias `mbp`): its `~/dotfiles` is a clone of
 this repository and its `secrets/relay.env` is the one `relay-server init`/`add`/`rotate` edit; the Studio's copy is
 read by `relay-client` (its own UUID, the Reality key and `short_id`, `RELAY_SERVER_LAN`) and keeps the Keenetic credentials. The MacBook has no Homebrew — sing-box is the official release binary in
 `/usr/local/bin`, python the system 3.9 — which is why `relay-watcher` takes the first python3 of either Homebrew prefix
@@ -234,6 +235,7 @@ with sudo, once), `swiftbar/relay-client.30s.sh` (the menu bar item; SwiftBar's 
 `~/Library/Caches/relay-client/` (the config, the FakeIP cache), `~/Library/Logs/relay-client/sing-box.log`.
 `Library/LaunchAgents/com.morr.ssh-tunnel.plist` (the ssh SOCKS tunnel, the chain's exit)
 with `Library/ssh-tunnel.app` (same reason: the name `ssh-tunnel`, where the bare command read `ssh`),
+`bin/relay` on the Studio (the relay's data over ssh; its completion `_relay` beside `_relay-server`),
 `~/Library/Caches/relay/` (rendered config, pid, rule-set cache, served profiles, `ui.json` — the devices
 the live view had folded, kept by name between runs, and its sort; `uplinks.json` — the last speed round of the uplinks and
 the tunnel's exit, shown by the next view and by `relay-server conns`), `~/Library/Logs/relay/sing-box.log`. The completion `_relay` sits beside `_pi-bolt` under

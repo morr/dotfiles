@@ -28,6 +28,7 @@ MacBook Анны — клиент SFM с тем же профилем, что у
 | `../secrets/relay.env` | ключи: приватный/публичный ключ Reality, `short_id`, `RELAY_UUID_<устройство>` для каждого устройства, `RELAY_SERVER`; вход на роутер для `relay-server who`/`log` — `KEENETIC_HOST`, `KEENETIC_LOGIN`, `KEENETIC_PASSWORD`; рабочая копия — на MacBook, где работает реле: `relay-server init`/`add`/`rotate` правят её там; копия на Studio читает `relay-client` (свой UUID, ключи, `RELAY_SERVER_LAN`); `RELAY_SERVER_LAN` — LAN-адрес реле, для клиента, который не выезжает из дома | **нет** (каталог `secrets/` в `.gitignore`) |
 | `../bin/relay-server` | всё остальное на Mac с реле: рендер конфига, запуск, профили, мониторинг | да |
 | `../bin/relay-client` | клиент для Mac, который всегда дома (Mac Studio): собирает конфиг TUN, ставит и запускает root-демон `com.morr.relay-client`, проверяет сеть через TUN, отдаёт меню для SwiftBar | да |
+| `../bin/relay` | данные `relay-server`, прочитанные с Mac с реле по ssh (алиас `mbp`): кадр живого экрана, `status`, `who`, `log`, `geo`, `uplinks`, сам живой экран (`view`); только чтение — реле меняют на его Mac | да |
 | `../Library/relay-watcher.app/` | обёртка, которую launchd запускает для `com.morr.relay`: в System Settings → Login Items элемент называется `relay-watcher`, а не по интерпретатору | да |
 | `../Library/ssh-tunnel.app/` | то же для `com.morr.ssh-tunnel` (тоннель `ssh -D 5555 airflow`): элемент называется `ssh-tunnel`, а не `ssh` | да |
 | `../proxy/apply.sh`, `../proxy/README.md` | системный прокси macOS → `127.0.0.1:1080` на Mac с реле и что осталось в исключениях macOS; на Mac Studio прокси выключен — её трафик идёт через TUN `relay-client` | да |
@@ -182,6 +183,17 @@ HTTPS-странице (порты 5223/5222 при этом идут в тун�
 с реле. `relay-client start` отказывается работать, пока работает `tpws`.
 
 privoxy (`127.0.0.1:8118`) удалён: его единственная работа была переслать HTTP-прокси в SOCKS туннеля.
+
+### Данные реле с этого Mac: `relay`
+
+`bin/relay` — те же данные, что `relay-server` печатает на Mac с реле, но с Studio: у `relay-server` нет HTTP API, его данные —
+вывод его команд, поэтому `relay` выполняет их по ssh (`mbp` — алиас MacBook Pro в `~/.ssh/config`, ключ без пароля) и
+печатает то, что они печатают. `relay` без аргументов — сам живой экран, как `htop`, в реальном времени (`view`: `ssh -t`
+выделяет терминал, и экран перерисовывается на Studio как на MacBook); ещё один кадр живого экрана текстом для пайпа
+(`conns`), `status`, `who [N]`, `log [N]`, `geo IP…`, `uplinks` (последний раунд скорости и два пинга из `uplinks.json` реле).
+Хост и путь к `relay-server` на том Mac — `RELAY_SSH_HOST` и `RELAY_SERVER_BIN` в `secrets/relay.env`
+(по умолчанию `mbp` и `~/dotfiles/bin/relay-server`), переменные окружения перекрывают файл.
+Реле меняют на его Mac: `ssh mbp relay-server up`.
 
 ## Ограничения
 
