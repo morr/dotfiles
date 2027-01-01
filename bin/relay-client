@@ -318,8 +318,8 @@ def cmd_bar():
         direct, _ = latency_for(HEALTH_DIRECT)
         say(f"RU: {ping_text(direct)} · WWW: {ping_text(tunnel)}")
         say("---")
-        say(f"tunnel · internet · {tunnel or 'no answer'}")
-        say(f"direct · runet · {direct or 'no answer'}")
+        say(f"direct · runet · {ping_text(direct)} {item}")          # with an action: an item without one is greyed out
+        say(f"tunnel · internet · {ping_text(tunnel)} {item}")
         say("---")
         say(f"Stop {item} param1=stop")
         say(f"Restart {item} param1=restart")
