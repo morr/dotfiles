@@ -375,10 +375,10 @@ def cmd_bar():
         direct, _ = latency_for(HEALTH_DIRECT)
         say(f"{ping_text(direct)} · {ping_text(tunnel)}")
         say("---")
-        say(f"direct · runet · {ping_text(direct)} {item}")          # with an action: an item without one is greyed out
-        say(f"tunnel · internet · {ping_text(tunnel)} {item}")
+        say(f"direct · runet · {ping_text(direct)}")              # no bash=: a disabled row, not highlighted under the mouse
+        say(f"tunnel · internet · {ping_text(tunnel)}")
         ok, _ = dns_ok(3)
-        say(f"pid {running_pid()} · TUN {TUN_GW} · dns {'ok' if ok else 'FAIL'} · autostart {autostart_state()} {item}")
+        say(f"pid {running_pid()} · TUN {TUN_GW} · dns {'ok' if ok else 'FAIL'} · autostart {autostart_state()}")
         say("---")
         say(f"Stop {item} param1=stop")
         say(f"Restart {item} param1=restart")
@@ -387,7 +387,7 @@ def cmd_bar():
         c = last_check()
         if c and not c["ok"]:
             say(f"Last start failed: {c['err'][:80]}")
-        say(f"TUN {'up' if tun_up() else 'down'} · autostart {autostart_state()} {item}")
+        say(f"TUN {'up' if tun_up() else 'down'} · autostart {autostart_state()}")
         say("---")
         say(f"Start {item} param1=start")
     say(f"Log | bash={me} param1=follow terminal=false")         # follow opens WezTerm itself; iTerm must not open too
