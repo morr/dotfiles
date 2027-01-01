@@ -23,7 +23,7 @@ from the server, so its browser needs no per-site switching of its own.
 ```
 phone / MacBook Anna (SFM) / Mac Studio (relay-client) ── VLESS + Reality + Vision, TCP 443 ──▶ Keenetic WAN 46.147.193.70 (Дом.ру)
         Keenetic: forward WAN 443 → 192.168.1.148:2443 (hairpin at home)
-MacBook Pro: sing-box 1.14 ──▶ socks 127.0.0.1:5555 ──▶ ssh -D via `ms` (launchd) ──▶ Linode Frankfurt ──▶ internet
+MacBook Pro: sing-box 1.14 ──▶ socks 127.0.0.1:5555 ──▶ ssh -D via `kladovkin` (launchd) ──▶ Linode Frankfurt ──▶ internet
  the relay Mac ── HTTP/SOCKS 127.0.0.1:1080 (system proxy, when switched on) ──▶ the same sing-box ─┘
                   └─ .ru, Reddit, z.ai and Apple's identity servers: direct from the home address
 ```

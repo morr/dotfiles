@@ -96,7 +96,7 @@ DEFAULTS = {
     "RELAY_API_PORT": "2445",       # clash API on loopback: the live connections and their counters for `relay-server`
     "RELAY_MIXED_PORT": "1080",    # HTTP + SOCKS on loopback: this Mac's own traffic, the system proxy of macOS
     "RELAY_ALLOW": "AS31133 Beeline VimpelCom ВымпелКом",   # operator markers; country must be RU as well
-    "RELAY_VPS": "ms",      # the ssh alias of the VPS: the live view's speed round streams urandom from it — the tunnel's own pipe
+    "RELAY_VPS": "kladovkin",   # the ssh alias of a VPS: the live view's speed round streams urandom from it — the tunnel's own pipe
 }
 SECRETS = ("RELAY_REALITY_PRIVATE_KEY", "RELAY_REALITY_PUBLIC_KEY", "RELAY_SHORT_ID")
 DEVICE_NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")     # `iphone-andrey` ↔ RELAY_UUID_IPHONE_ANDREY

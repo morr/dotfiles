@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ProxyCommand that reaches the target through the first path that answers.
 
-    ProxyCommand ssh-chain ms:22,airflow:22,%h:%p jump_proxy:2222,%h:%p
+    ProxyCommand ssh-chain kladovkin:22,airflow:22,%h:%p jump_proxy:2222,%h:%p
 
 A path lists every tcp hop from this machine to the target, the last hop being the
  target itself. Comma is the separator: ssh runs a ProxyCommand through a shell, where
