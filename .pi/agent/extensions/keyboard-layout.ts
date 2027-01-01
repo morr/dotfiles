@@ -9,10 +9,18 @@
  * `setWorkingStatusIndicator(undefined)` substitutes the layout for it, leaving the working,
  * compaction and retry statuses untouched, whichever extension built the editor.
  *
- * The layout comes from `~/.pi/agent/bin/keyboard-layout`, a Rust helper that asks Carbon every
- * 2 ms and writes the layout id per change, milliseconds after the switch. macOS publishes the
- * same to other processes only through `com.apple.HIToolbox.plist`, which cfprefsd writes about
- * 100 ms late; without the helper that file is watched and polled through `defaults read`.
+ * The layout comes from `~/.pi/agent/bin/keyboard-layout`, a Rust helper that sleeps in its run
+ * loop until macOS posts the input-source-changed notification and then writes the layout id.
+ * macOS publishes the same to other processes also through `com.apple.HIToolbox.plist`, which
+ * cfprefsd writes about 100 ms late; without the helper that file is watched and polled through
+ * `defaults read`.
+ *
+ * The editor, the label and the helper belong to the process, so they live at the module level:
+ * the module is evaluated once per process while the factory runs again for every session
+ * replaced in it and for every subagent, which loads the user's extensions too. An instance's
+ * own helper would feed an instance whose `claim` the prototype never calls — a subagent's would
+ * be a second polling process for nothing, and after a replacement the label would stay at the
+ * first instance's last value. The helper runs from the first instance to the last.
  */
 
 import { execFile, spawn } from "node:child_process";
@@ -100,7 +108,42 @@ function followPlist(onLayoutId: (layoutId: string) => void): Stop {
 	};
 }
 
-function patchCustomEditor(claim: (editor: CustomEditor) => void, idleStatus: InBorder): void {
+// One per process: every editor claimed by the patched prototype shares the TUI, and a set of
+// editors that are no longer rendered must not keep them alive.
+const state: {
+	label: string;
+	claimed: WeakSet<CustomEditor>;
+	tui: Tui | undefined;
+	stop: Stop;
+	instances: number;
+} = {
+	label: "",
+	claimed: new WeakSet(),
+	tui: undefined,
+	stop: () => {},
+	instances: 0,
+};
+
+function publish(layoutId: string) {
+	const label = layoutLabel(layoutId.trim());
+	if (label === state.label) return;
+	state.label = label;
+	(state.tui?.requestImmediateRender ?? state.tui?.requestRender)?.();
+}
+
+const idleStatus: InBorder = {
+	renderInBorder: (width) => borderText(state.label, width),
+	renderSpinnerInBorder: (width) => borderText(state.label, width),
+};
+
+function claim(editor: CustomEditor) {
+	if (state.claimed.has(editor)) return;
+	state.claimed.add(editor);
+	state.tui = (editor as CustomEditorPrototype).tui;
+	(CustomEditor.prototype as CustomEditorPrototype).setWorkingStatusIndicator.call(editor, undefined);
+}
+
+function patchCustomEditor(): void {
 	const prototype = CustomEditor.prototype as CustomEditorPrototype;
 	if (Reflect.get(prototype, PATCHED)) return;
 	Reflect.set(prototype, PATCHED, true);
@@ -121,38 +164,22 @@ function patchCustomEditor(claim: (editor: CustomEditor) => void, idleStatus: In
 export default function (pi: ExtensionAPI) {
 	if (process.platform !== "darwin") return;
 
-	let latestLabel = "";
-	let stop: Stop = followPlist(publish);
-	const prototype = CustomEditor.prototype as CustomEditorPrototype;
-	const editors = new Map<CustomEditor, Tui | undefined>();
-	const idleStatus: InBorder = {
-		renderInBorder: (width) => borderText(latestLabel, width),
-		renderSpinnerInBorder: (width) => borderText(latestLabel, width),
-	};
+	patchCustomEditor();
 
-	function publish(layoutId: string) {
-		const label = layoutLabel(layoutId.trim());
-		if (label === latestLabel) return;
-		latestLabel = label;
-		for (const tui of editors.values()) (tui?.requestImmediateRender ?? tui?.requestRender)?.();
+	// The first instance starts the helper behind the plist fallback; a later one — a subagent's,
+	// or the replacement's after `session_shutdown` took the count to zero — finds it running.
+	if (state.instances++ === 0) {
+		state.stop = followPlist(publish);
+		void followHelper(publish)
+			.then((helperStop) => {
+				state.stop();
+				state.stop = helperStop;
+			})
+			.catch(() => undefined);
 	}
 
-	const claim = (editor: CustomEditor) => {
-		if (editors.has(editor)) return;
-		editors.set(editor, (editor as CustomEditorPrototype).tui);
-		prototype.setWorkingStatusIndicator.call(editor, undefined);
-	};
-
-	patchCustomEditor(claim, idleStatus);
-	void followHelper(publish)
-		.then((helperStop) => {
-			stop();
-			stop = helperStop;
-		})
-		.catch(() => undefined);
-
 	pi.on("session_shutdown", () => {
-		stop();
-		editors.clear();
+		if (--state.instances > 0) return;
+		state.stop();
 	});
 }
