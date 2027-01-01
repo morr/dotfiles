@@ -42,7 +42,7 @@ What is edited by hand lives in `~/dotfiles` and reaches `~` through `do_symlink
 
 ## Keyboard layout helper
 
-`keyboard-layout.ts` reads the layout from `~/.pi/agent/bin/keyboard-layout`, built from `dotfiles/.pi/agent/keyboard-layout/` with `cargo build --release`; the binary is copied there by hand.
+`keyboard-layout.ts` reads the layout from `~/.pi/agent/bin/keyboard-layout`, built from `dotfiles/.pi/agent/keyboard-layout/` with `cargo build --release`; the binary is copied there by hand — onto a temporary name in `bin/`, then moved into place. Written over the file itself, it is killed at every exec (`Killed: 9`) while the helpers of running sessions are still mapped on it. The helper uses no CPU between switches: it sleeps in its run loop until macOS posts the input-source-changed notification, the one HIToolbox itself listens to. One helper serves a process — the extension keeps its state at the module level, starts it for the first session instance and stops it after the last one's `session_shutdown` — so a subagent's instance spawns none and a replaced session's indicator keeps updating.
 
 ## This document
 
