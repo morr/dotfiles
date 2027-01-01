@@ -169,7 +169,7 @@ UUID у них нет, устройство определяется по адр
 | `relay-client autostart on\|off` | поднимать ли TUN при загрузке; без аргумента — показать |
 | `relay-client profile` | конфиг, который выполнил бы демон, после `sing-box check` |
 | `relay-client log [N]` | последние N строк лога |
-| `relay-client bar` | текст меню для SwiftBar (`swiftbar/relay-client.30s.sh`): `135ms RU · 691ms WWW` — два пинга, как у живого экрана `relay-server`, но измеренные с этого Mac через TUN (рунет на ya.ru, зарубежный интернет на `gstatic.com/generate_204`, время до первого байта), или `relay off`; Start / Stop / Restart, Status и Log (открываются в окне WezTerm — `relay-client show`) |
+| `relay-client bar` | текст меню для SwiftBar (`swiftbar/relay-client.30s.sh`): `RU: 135ms · WWW: 691ms` — два пинга, как у живого экрана `relay-server`, но измеренные с этого Mac через TUN (рунет на ya.ru, зарубежный интернет на `gstatic.com/generate_204`, время до первого байта), или `relay off`; Start / Stop / Restart, Status и Log (открываются в окне WezTerm — `relay-client show`) |
 | `relay-client install` / `uninstall` | с sudo: записать LaunchDaemon и sudoers-строки / убрать их |
 
 Системный резолвер macOS остаётся `192.168.1.1` (роутер — LAN, его запросы в TUN не заходят и не перехватываются): имена
