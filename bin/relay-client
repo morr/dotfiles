@@ -156,7 +156,9 @@ def tun_up():
 
 
 def curl(url, timeout=15):
-    r = subprocess.run(["curl", "-sS", "--noproxy", "", "--max-time", str(timeout), "-o", "/dev/null",
+    # --noproxy '*': past any HTTP_PROXY of the shell — the Studio's still names the entrance 1080 that is gone; '' would
+    # make curl honour that proxy instead
+    r = subprocess.run(["curl", "-sS", "--noproxy", "*", "--max-time", str(timeout), "-o", "/dev/null",
                         "-w", "%{http_code} %{time_total}", url], capture_output=True, text=True)
     code, _, secs = r.stdout.strip().partition(" ")
     try:
@@ -166,8 +168,11 @@ def curl(url, timeout=15):
 
 
 def dns_ok(timeout=5):
+    # The system resolver names the router, which is LAN: its queries never enter the TUN, so the answer is the real
+    # address (no FakeIP); what matters is that names resolve at all
     r = subprocess.run(["dig", "+short", "+time=" + str(timeout), "+tries=1", "ya.ru"], capture_output=True, text=True)
-    return r.stdout.strip().startswith("198.18."), r.stdout.strip() or r.stderr.strip()
+    answer = r.stdout.strip()
+    return bool(answer), answer or r.stderr.strip()
 
 
 def latency():
