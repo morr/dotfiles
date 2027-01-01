@@ -1,6 +1,6 @@
 ---
 name: relay
-description: How the home proxy relay for the phones, the MacBook and this Mac itself is built and why — the chain phone → Keenetic → Mac Studio sing-box → ssh tunnel → VPS, the decisions behind each link (VLESS + Reality on 443, split routing and the exceptions list on the server, FakeIP on the client, a relay started by launchd at login and by hand otherwise, the Mac's own traffic through a loopback entrance), the invariants a change must keep, and the traps met while running it. Read before changing bin/relay, sing-box/*, proxy/*, the Keenetic forward or the client profiles, or when asked why the relay is shaped the way it is.
+description: How the home proxy relay for the phones, the MacBook and the Mac Studio is built and why — the chain phone → Keenetic → the MacBook Pro's sing-box → ssh tunnel → VPS, the decisions behind each link (VLESS + Reality on 443, split routing and the exceptions list on the server, FakeIP on the client, a relay started by launchd at login and by hand otherwise, the relay Mac's own traffic through a loopback entrance, the Mac Studio as an SFM client), the invariants a change must keep, and the traps met while running it. Read before changing bin/relay, sing-box/*, proxy/*, the Keenetic forward or the client profiles, or when asked why the relay is shaped the way it is.
 ---
 
 # relay
@@ -14,24 +14,27 @@ A change that moves a decision, an invariant or a trap edits this file too.
 Phones and a MacBook on Beeline in Tula: foreign sites are blocked or slowed down by the operator, while
 Russian services — banks, gosuslugi — must keep seeing a Russian address and must keep working when the
 foreign hop is down. The relay gives both at once and leaves the user one profile per device that works
-at home and away. The Mac Studio that runs it joins with the same rules, so its browser needs no per-site
-switching of its own.
+at home and away. The Mac Studio joins as an SFM client and gets the same rules from the server, so its browser
+needs no per-site switching of its own.
 
 ## The chain
 
 ```
-phone / MacBook ── VLESS + Reality + Vision, TCP 443 ──▶ Keenetic WAN 46.147.193.70 (Дом.ру)
-        Keenetic: forward WAN 443 → 192.168.1.125:2443 (hairpin at home)
-Mac Studio: sing-box 1.14 ──▶ socks 127.0.0.1:5555 ──▶ ssh -D via `ms` (launchd) ──▶ Linode Frankfurt ──▶ internet
- this Mac ── HTTP/SOCKS 127.0.0.1:1080 (system proxy) ──▶ the same sing-box ─┘
+phone / MacBook / Mac Studio (SFM) ── VLESS + Reality + Vision, TCP 443 ──▶ Keenetic WAN 46.147.193.70 (Дом.ру)
+        Keenetic: forward WAN 443 → 192.168.1.148:2443 (hairpin at home)
+MacBook Pro: sing-box 1.14 ──▶ socks 127.0.0.1:5555 ──▶ ssh -D via `ms` (launchd) ──▶ Linode Frankfurt ──▶ internet
+ the relay Mac ── HTTP/SOCKS 127.0.0.1:1080 (system proxy, when switched on) ──▶ the same sing-box ─┘
                   └─ .ru, Reddit, z.ai and Apple's identity servers: direct from the home address
 ```
 
-The Mac Studio is the server: `relay up` starts it under `caffeinate -i -s`, so it does not sleep while
-the relay runs and sleeps like any Mac after `relay down`. launchd starts it at login (`com.morr.relay` runs
-`relay autostart`) and restarts it when it dies on its own; a hand `relay up` works the same, and `relay down` stays
-final until the next login. No `pmset`. The Ethernet cable is part of the design: the Keenetic forward
-targets the wired address `.125`; the Mac's Wi-Fi is `.81` and nothing points at it.
+The MacBook Pro `mbp13` is the server, on AC power: `relay up` starts it under `caffeinate -i -s` (the `-s` half
+holds on AC only) — what keeps a relay Mac awake while the relay runs — and display sleep does not touch the relay.
+Sleep on the MacBook is disabled as a whole besides (`sudo pmset -a disablesleep 1`, done once; `SleepDisabled 1`
+in `pmset -g`): a MacBook sleeps when its lid closes whatever `caffeinate` holds, and this one stays home as a
+server with the lid as it is. launchd starts it at login (`com.morr.relay` runs `relay autostart`) and restarts it
+when it dies on its own; a hand `relay up` works the same, and `relay down` stays final until the next login. The
+Keenetic keeps the MacBook's Wi-Fi address `.148` reserved and the forward targets it; nothing points at the
+Studio's `.125`.
 
 ## Why this shape
 
@@ -58,8 +61,9 @@ targets the wired address `.125`; the Mac's Wi-Fi is `.81` and nothing points at
   `169.254/16` — mDNS and link-local, no proxy's business.
 - **`z.ai` goes direct.** It is the model API pi itself talks to: it answers from Russia without the tunnel,
   and that traffic stays clear of the ssh hop.
-- **This Mac's own traffic enters the relay through a `mixed` entrance on loopback** (`RELAY_MIXED_PORT`,
-  1080; the system proxy of macOS, `proxy/apply.sh`). It catches what privoxy caught before — the apps that
+- **The relay Mac's own traffic can enter the relay through a `mixed` entrance on loopback** (`RELAY_MIXED_PORT`,
+  1080; the system proxy of macOS, `proxy/apply.sh` — the MacBook leaves it off and is a plain server; the Mac Studio
+  joins as an SFM client instead, see the traps). It catches what privoxy caught before — the apps that
   honour the system proxy or `HTTP_PROXY` — with no second process, no loops and no DNS re-plumbing: the
   apps hand the proxy host names, so the rules match by name without FakeIP. A TUN inbound on the server
   was the alternative for every app and costs FakeIP here, dnscrypt-proxy moved to 5353 as sing-box's
@@ -81,7 +85,7 @@ targets the wired address `.125`; the Mac's Wi-Fi is `.81` and nothing points at
 - **Profiles.** A QR carries a `sing-box://import-remote-profile` link to the LAN server (`relay qr`,
   `relay serve`), and the device ends up with a Remote-type profile that refreshes from that address —
   which is why the server's port sticks across runs. A file import gives a Local-type profile with no
-  URL to trust; the MacBook takes that one.
+  URL to trust; the MacBook and the Mac Studio take that one.
 - **KeenDNS is deferred**: the WAN address has been stable for weeks; if it drifts, `RELAY_SERVER` in
   `relay.env` is the one line to edit, then the profiles are regenerated.
 
@@ -91,9 +95,12 @@ targets the wired address `.125`; the Mac's Wi-Fi is `.81` and nothing points at
   a bad UUID is refused and logged with its source; a refused handshake shows as `⚠` in `relay who`.
 - Only WAN 443 is exposed. The socks, privoxy, the clash API (the live view's data, port 2445) and the
   `mixed` entrance (1080) bind `127.0.0.1`; UPnP is deleted on the Keenetic; the router's admin page stays
-  reachable from the LAN (checked after every router change) and from this Mac through the entrance.
+  reachable from the LAN (checked after every router change) and from the relay Mac through the entrance.
 - Client profiles keep: LAN direct (`ip_is_private`), UDP rejected, DoH through the relay, IPv4 only.
-- The Keenetic keeps: the Mac's address reserved, the forward on the WAN interface, no UPnP.
+- The Keenetic keeps: the relay Mac's address reserved, the forward on the WAN interface, no UPnP.
+- The Studio runs neither the relay nor the tunnel: both agents stay disabled (`launchctl disable gui/$(id -u)/com.morr.relay`
+  and `com.morr.ssh-tunnel`; their symlinks stay, `do_symlink` recreates them), its system proxy is off, and its
+  foreign traffic rides the SFM profile `mac-studio`.
 - Secrets and the external address live only in `secrets/relay.env`; the repository is public.
 - Nothing the live view measures goes through sing-box: the probes hit the uplinks themselves, so the view still
   names the dead link while the relay is down.
@@ -104,7 +111,8 @@ targets the wired address `.125`; the Mac's Wi-Fi is `.81` and nothing points at
   user, so the live view (`relay` alone) takes the user from the log line written a moment earlier and joins
   the two on (source ip, source port, destination port) — unique because the Keenetic's hairpin NAT keeps
   the client's own port. Speeds are the counters' deltas between polls, one a second. The entrance has no
-  UUID at all: its connections come from `127.0.0.1`, and that address is the device, `mac-studio`.
+  UUID at all: its connections come from `127.0.0.1`, and that address is the device named by the relay Mac's hostname
+  (`LOCAL` in `bin/relay` — `mbp13` on the MacBook).
   An app opens several connections to one host (Chrome, Apple's services), and a tree that lists each reads
   as a bug — so the view merges the connections of one device to one destination into a line, `×N`, bytes and
   speeds added, the newest one's time shown; the header's count stays the real one.
@@ -112,6 +120,10 @@ targets the wired address `.125`; the Mac's Wi-Fi is `.81` and nothing points at
   `sha256(challenge + md5(login:realm:password))`, both lowercase. `/rci/<cli path>` reads with GET, changes
   with a POST of a flat JSON object — token arrays and nested trees are rejected. `show ip nat` is a
   snapshot: trust a mapping only for a connection still open (`netstat` says which).
+- **A static NAT rule is keyed by interface + protocol + port.** `POST /rci/ip/static` with the rule's fields
+  (`interface`, `protocol`, `port`, `to-address`, `to-port`, `comment`) and a new `to-address` alters the existing
+  rule — its `index` changes — while `POST ip/static/<index>` answers 404; `POST /rci/ip/dhcp/host` with
+  `{"mac", "ip"}` reserves the address at once. Both are made permanent by `system/configuration/save`.
 - **sing-box 1.14.** `download_detour` is gone — rule-sets download through the tunnel via `http_clients`.
   There is no `dns.strategy`: use predefined answers. Once fakeip is in play, `route.default_domain_resolver`
   is required. The sniffed domain is logged at debug only, which is why the relay runs at that level; its
@@ -124,10 +136,11 @@ targets the wired address `.125`; the Mac's Wi-Fi is `.81` and nothing points at
   output, not a stranger. A stranger is a refused one, with its address and operator.
 - **`relay down` then `relay up` at once**: the port sits in TIME_WAIT for a second; `port_free` binds
   with `SO_REUSEADDR` and `relay up` waits, as sing-box itself binds.
-- **`HTTP_PROXY` in pi's tool shells is `httpProxy` of `.pi/agent/settings.json`** (`127.0.0.1:1080`, the
-  entrance; `web-search.json` names the same). Calls to the router go with an empty `ProxyHandler`, curl
-  with `--noproxy '*'`. privoxy on 8118 is kept only as a bridge to 1080 for processes that memorised the
-  old port; it is uninstalled once they are restarted.
+- **pi has no proxy: the Studio is an SFM client and its requests ride the TUN.** `httpProxy` of
+  `.pi/agent/settings.json` and `proxy` of `web-search.json` are absent, and a pi session never switches off the
+  transport its own requests use — `httpProxy` is read once at start, so the old path goes only after the setting is
+  changed and pi is resumed. Calls to the router go with an empty `ProxyHandler`, curl with `--noproxy '*'`. privoxy
+  is gone: it was a bridge from 8118 to the entrance for processes that had memorised the old port.
 - **`caffeinate -i -s`** keeps the system awake but lets the display sleep; work outside `relay up`
   carries its own `caffeinate`.
 - **The agent missing after a login.** `launchctl print gui/$(id -u)/com.morr.relay` says *Could not find
@@ -160,6 +173,12 @@ targets the wired address `.125`; the Mac's Wi-Fi is `.81` and nothing points at
   names direct at the relay was the first guess and is not the fix: with the rule off, the 403 stayed.
 
 ## Where things live
+
+The relay runs on the MacBook Pro `mbp13` (Intel, macOS 14.5, Wi-Fi `.148`, on AC): its `~/dotfiles` is a clone of
+this repository and its `secrets/relay.env` is the one `relay init`/`add`/`rotate` edit; the Studio's copy serves
+`relay hairpin` and the Keenetic credentials. The MacBook has no Homebrew — sing-box is the official release binary in
+`/usr/local/bin`, python the system 3.9 — which is why `relay-watcher` takes the first python3 of either Homebrew prefix
+or the system and the plist's PATH carries `/usr/local/bin` beside `/opt/homebrew/bin`.
 
 `bin/relay` (the script; without arguments it is the live view — the clash API joined with the log, drawn
 with curses; `relay conns` prints one frame as text), `sing-box/README.md` (runbook, commands, Keenetic CLI lines for a rebuild),

@@ -1,7 +1,8 @@
 # Системный прокси macOS
 
 Системный HTTP/HTTPS-прокси — `127.0.0.1:1080`, вход `mixed` самого relay (`bin/relay`,
-`RELAY_MIXED_PORT`, только loopback). Трафик Mac попадает в те же правила, что и трафик
+`RELAY_MIXED_PORT`, только loopback), на Mac, где работает реле (MacBook Pro `mbp13`). Mac Studio реле не запускает:
+она клиент SFM, весь её трафик идёт через TUN, и системный прокси на ней выключен. Трафик Mac попадает в те же правила, что и трафик
 телефонов: `.ru`, Reddit и z.ai напрямую, серверы идентификации Apple напрямую, остальное через
 туннель `ssh -D 5555 airflow` (`Library/LaunchAgents/com.morr.ssh-tunnel.plist`).
 
@@ -38,4 +39,5 @@
   работает. Так получается, если передать его одной строкой; в zsh непроквотенная
   переменная на слова не режется, поэтому `apply.sh` — на `/bin/sh`.
 - privoxy больше не нужен: его единственная работа была переслать HTTP-прокси в SOCKS туннеля.
-  `HTTP_PROXY`/`HTTPS_PROXY` в среде и `httpProxy` в `.pi/agent/settings.json` смотрят на 1080.
+  Процессы, которые выставляют `HTTP_PROXY`/`HTTPS_PROXY` на Mac с реле, смотрят на 1080; в настройках pi прокси нет
+  (`httpProxy` в `.pi/agent/settings.json`, `proxy` в `web-search.json`): Mac Studio ходит через TUN клиента SFM.

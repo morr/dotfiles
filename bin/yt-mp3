@@ -43,8 +43,7 @@ Options:
       --cookies BROWSER take cookies from this browser right away
                         (chrome, brave, edge, firefox, safari, ...)
       --no-cookies      never fall back to browser cookies
-      --proxy URL       use this proxy instead of the default
-                        http://127.0.0.1:1080
+      --proxy URL       use this proxy instead of a direct connection
       --no-proxy        connect straight out, ignoring the proxy and any
                         HTTP_PROXY / HTTPS_PROXY in the environment
       --playlist        follow a playlist in the URL instead of taking the
@@ -94,11 +93,11 @@ note() { echo "yt-mp3: $*" >&2; }
 dir="$HOME/Library/Mobile Documents/com~apple~CloudDocs/Downloads"
 bitrate=256K
 browser=
-# Everything goes through the local proxy relay (dotfiles/bin/relay, its entrance for this Mac): the
-# ISP's DPI tears down connections to googlevideo.com mid-download, which surfaces as
-# "[SSL: UNEXPECTED_EOF_WHILE_READING]" followed by a 403. An empty value means
-# a direct connection, which is also what yt-dlp reads it as.
-proxy=http://127.0.0.1:1080
+# The downloads need the VPN tunnel (SFM with the relay's Mac profile, dotfiles/sing-box/README.md):
+# the ISP's DPI tears down an untunnelled connection to googlevideo.com mid-download, which surfaces
+# as "[SSL: UNEXPECTED_EOF_WHILE_READING]" followed by a 403. With the tunnel on, a direct connection
+# rides it. An empty value means a direct connection, which is also what yt-dlp reads it as.
+proxy=
 auto_cookies=1
 playlist=--no-playlist
 telegram=1
