@@ -89,6 +89,8 @@ Studio's `.125`.
   ping without an answer: SwiftBar cycles the menu bar text through every line before the
   first `---`, so the breakdown sits below it. Its Status and Log open a WezTerm window themselves (`relay-client show status|log`): SwiftBar's list of
   terminal apps is Terminal, iTerm and Kitty, and `terminal=true` would go to whichever of them is chosen there.
+  `terminal` defaults to **true** in SwiftBar: an item meant to run silently — Start, Stop, Restart, a refresh — must say
+  `terminal=false`, or every click opens the chosen terminal app with the command in it.
 - **FakeIP on the client.** The apps get placeholder addresses and the client swaps the name back in at
   connect time, so the relay sees and routes by name. It is the only way a name reaches the server in
   1.14: `sniff_override_destination` is dead there. The server's own `sniff` still finds the name in a

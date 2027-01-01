@@ -313,7 +313,7 @@ def cmd_bar():
     when the daemon or the TUN is down. No colour: the numbers say it themselves. Only this line stands before the first `---`: SwiftBar
     cycles the menu bar text through every line of the first section, and the breakdown belongs in the menu"""
     me = str(DOTFILES / "bin" / "relay-client")
-    item = f"| bash={me} refresh=true"
+    item = f"| bash={me} refresh=true terminal=false"     # terminal defaults to true in SwiftBar: without this every click opens iTerm
     if running_pid() and tun_up():
         tunnel, _ = latency_for(HEALTH_TUNNEL)
         direct, _ = latency_for(HEALTH_DIRECT)
