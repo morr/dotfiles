@@ -87,7 +87,8 @@ Studio's `.125`.
   the foreign internet on gstatic's `generate_204`, Runet on ya.ru, the time to the first byte, as one line,
   `135ms · 691ms` (Runet first, then the foreign internet; the menu below names them), without colour, `n/a` for a
   ping without an answer: SwiftBar cycles the menu bar text through every line before the
-  first `---`, so the breakdown sits below it. Its Status and Log open a WezTerm window themselves (`relay-client show status|log`): SwiftBar's list of
+  first `---`, so the breakdown sits below it, with pid, DNS and autostart under the pings. Its Log opens a WezTerm window
+  itself (`relay-client follow`: `exec tail -n 50 -F` is the pane's own process, so Ctrl-C closes the window with it): SwiftBar's list of
   terminal apps is Terminal, iTerm and Kitty, and `terminal=true` would go to whichever of them is chosen there.
   `terminal` defaults to **true** in SwiftBar: an item meant to run silently — Start, Stop, Restart, a refresh — must say
   `terminal=false`, or every click opens the chosen terminal app with the command in it.

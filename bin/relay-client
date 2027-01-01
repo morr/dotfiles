@@ -6,7 +6,8 @@ The daemon is started and stopped from this script without a password: `install`
 into /etc/sudoers.d/relay-client. zapret has no place beside the TUN (the DPI bypass of this Mac used to send every
 80/443 of the user's processes to tpws, which leaves by en0 — under the TUN that was a timeout on every HTTPS page;
 it is uninstalled): `start` refuses while tpws is running. SwiftBar shows the state in the menu bar (`bar`): two pings
-as relay-server's view has — the foreign internet and Runet — and its Status and Log open in WezTerm (`show`).
+as relay-server's view has — the foreign internet and Runet — under them pid, DNS and autostart (what `status` says),
+and its Log follows the log in a WezTerm window (`follow`).
   relay-client                 state: the daemon, the TUN, the latency through the relay
   relay-client check           the second half of start, on its own: DNS and HTTPS through the TUN, retried for
                                CHECK_SECONDS; start launches it detached, and it stops the daemon when nothing answers
@@ -17,8 +18,8 @@ as relay-server's view has — the foreign internet and Runet — and its Status
   relay-client autostart on|off   whether the TUN comes up by itself at boot (the default once installed)
   relay-client profile         the sing-box config this Mac would run, after `sing-box check`
   relay-client log [N]         the last N lines of the daemon's log (default 50)
-  relay-client bar             the SwiftBar menu: two pings (tunnel · direct), start / stop / restart, Status, Log
-  relay-client show status|log the status or the log in a new WezTerm window (what the menu's Status and Log run)
+  relay-client bar             the SwiftBar menu: two pings (tunnel · direct), pid / dns / autostart, start / stop / restart, Log
+  relay-client follow         the log in a new WezTerm window, following it; Ctrl-C stops tail and closes the window (the menu's Log)
   relay-client install         (sudo, once) the LaunchDaemon and the sudoers lines; the first start is yours
   relay-client uninstall       (sudo) stop the daemon, remove the LaunchDaemon and the sudoers lines
 Config: secrets/relay.env — the relay's own keys file, the same on every Mac: RELAY_UUID_<THIS MAC>,
@@ -376,6 +377,8 @@ def cmd_bar():
         say("---")
         say(f"direct · runet · {ping_text(direct)} {item}")          # with an action: an item without one is greyed out
         say(f"tunnel · internet · {ping_text(tunnel)} {item}")
+        ok, _ = dns_ok(3)
+        say(f"pid {running_pid()} · TUN {TUN_GW} · dns {'ok' if ok else 'FAIL'} · autostart {autostart_state()} {item}")
         say("---")
         say(f"Stop {item} param1=stop")
         say(f"Restart {item} param1=restart")
@@ -384,20 +387,19 @@ def cmd_bar():
         c = last_check()
         if c and not c["ok"]:
             say(f"Last start failed: {c['err'][:80]}")
+        say(f"TUN {'up' if tun_up() else 'down'} · autostart {autostart_state()} {item}")
         say("---")
         say(f"Start {item} param1=start")
-    say(f"Status | bash={me} param1=show param2=status terminal=false")     # show opens WezTerm itself; iTerm must not open too
-    say(f"Log | bash={me} param1=show param2=log terminal=false")
+    say(f"Log | bash={me} param1=follow terminal=false")         # follow opens WezTerm itself; iTerm must not open too
     say("---")
     say("Config: " + str(CONFIG))
 
 
-def cmd_show(what):
-    """the status or the log in a new WezTerm window, closed by a key press: SwiftBar's own list of terminal apps
-    is Terminal, iTerm and Kitty, so the menu's Status and Log open the window themselves (terminal=false)"""
-    me = str(DOTFILES / "bin" / "relay-client")
-    cmd = f"{me} {what} 100; echo; read -sk1 '?Press any key to close'" if what == "log" else f"{me} status; echo; read -sk1 '?Press any key to close'"
-    subprocess.run([WEZTERM, "start", "--cwd", str(Path.home()), "--", "/bin/zsh", "-lc", cmd])
+def cmd_follow():
+    """the log in a new WezTerm window, following it: tail is the pane's own process, so when it is stopped (Ctrl-C)
+    the pane exits and WezTerm closes the window with it (its default exit behaviour). SwiftBar's own list of terminal
+    apps is Terminal, iTerm and Kitty, so the menu's Log opens the window itself (terminal=false)"""
+    subprocess.run([WEZTERM, "start", "--cwd", str(Path.home()), "--", "/bin/zsh", "-lc", f"exec tail -n 50 -F '{LOG_FILE}'"])
 
 
 def cmd_install():
@@ -440,7 +442,7 @@ def cmd_uninstall():
 COMMANDS = {"status": lambda a: cmd_status(), "start": lambda a: cmd_start(), "stop": lambda a: cmd_stop(),
             "restart": lambda a: cmd_restart(), "autostart": lambda a: cmd_autostart(a[0] if a else ""),
             "profile": lambda a: cmd_profile(), "log": lambda a: cmd_log(int(a[0]) if a else 50),
-            "bar": lambda a: cmd_bar(), "show": lambda a: cmd_show(a[0] if a else "status"), "check": lambda a: cmd_check(),
+            "bar": lambda a: cmd_bar(), "follow": lambda a: cmd_follow(), "check": lambda a: cmd_check(),
             "install": lambda a: cmd_install(), "uninstall": lambda a: cmd_uninstall()}
 
 
