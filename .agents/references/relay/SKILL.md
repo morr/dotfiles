@@ -155,7 +155,9 @@ Studio's `.125`.
   with `SO_REUSEADDR` and `relay-server up` waits, as sing-box itself binds.
 - **pi has no proxy: the Studio's requests ride the TUN of `relay-client`.** A pi session does not run `relay-client start`
   itself — the first start after a change is the user's, in Terminal, so that a failing TUN cuts no request in flight
-  (`start` stops the daemon by itself when its check fails). `httpProxy` of
+  (`start` returns as soon as the TUN is up and launches `relay-client check` detached: DNS and two HTTPS requests
+  through the TUN, retried for 15 s while the first handshakes warm up; it stops the daemon when they never answer and
+  leaves the verdict in `check.json`, which `status` and the menu's `relay off` line name). `httpProxy` of
   `.pi/agent/settings.json` and `proxy` of `web-search.json` are absent, and a pi session never switches off the
   transport its own requests use — `httpProxy` is read once at start, so the old path goes only after the setting is
   changed and pi is resumed. Calls to the router go with an empty `ProxyHandler`, curl with `--noproxy '*'`. privoxy

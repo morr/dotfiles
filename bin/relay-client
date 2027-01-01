@@ -8,6 +8,8 @@ into /etc/sudoers.d/relay-client. zapret has no place beside the TUN (the DPI by
 it is uninstalled): `start` refuses while tpws is running. SwiftBar shows the state in the menu bar (`bar`): two pings
 as relay-server's view has — the foreign internet and Runet — and its Status and Log open in WezTerm (`show`).
   relay-client                 state: the daemon, the TUN, the latency through the relay
+  relay-client check           the second half of start, on its own: DNS and HTTPS through the TUN, retried for
+                               CHECK_SECONDS; start launches it detached, and it stops the daemon when nothing answers
   relay-client start           write the config, start the daemon, check DNS and HTTPS through the TUN —
                                a failed check stops the daemon again and prints the log (never left half up)
   relay-client stop            stop the daemon (and no start at the next boot: `autostart on` undoes that)
@@ -25,6 +27,7 @@ RELAY_REALITY_PUBLIC_KEY, RELAY_SHORT_ID, RELAY_SERVER_NAME, RELAY_SERVER (WAN) 
 cannot loop into its own TUN). Runtime in ~/Library/Caches/relay-client (the config, the FakeIP cache);
 log ~/Library/Logs/relay-client/sing-box.log.
 """
+import concurrent.futures
 import ipaddress
 import json
 import os
@@ -42,6 +45,8 @@ RUNTIME = Path.home() / "Library" / "Caches" / "relay-client"
 CONFIG = RUNTIME / "client.json"
 CACHE_DB = RUNTIME / "cache.db"
 LOG_FILE = Path.home() / "Library" / "Logs" / "relay-client" / "sing-box.log"
+CHECK_FILE = RUNTIME / "check.json"          # the verdict of start's check, for status and the menu
+CHECK_SECONDS = 15                          # the check waits that long for the first handshakes through a cold TUN
 LABEL = "com.morr.relay-client"
 PLIST = Path("/Library/LaunchDaemons") / f"{LABEL}.plist"
 SUDOERS = Path("/etc/sudoers.d/relay-client")
@@ -232,16 +237,65 @@ def cmd_start():
     if not tun_up():
         stop_quietly()
         die("the TUN did not come up in 10 s — stopped again:\n" + tail(20))
-    time.sleep(1)                              # the DoH server through the relay warms up
-    ok, answer = dns_ok()
-    fc, _ = curl(HEALTH_TUNNEL)
-    rc, _ = curl(HEALTH_DIRECT)
-    if not (ok and fc == 204 and rc in (200, 301, 302)):
-        stop_quietly()
-        die(f"through the TUN nothing answers — stopped again (dns {answer!r}, {HEALTH_TUNNEL} {fc}, {HEALTH_DIRECT} {rc}):\n" + tail(25))
     pid = running_pid()
-    say(f"relay-client: up (pid {pid}), server {cfg['outbounds'][0]['server']}:{cfg['outbounds'][0]['server_port']}, "
-        f"dns {answer}, {HEALTH_TUNNEL} {fc}; stop with: relay-client stop; log {LOG_FILE}")
+    say(f"relay-client: up (pid {pid}), server {cfg['outbounds'][0]['server']}:{cfg['outbounds'][0]['server_port']}; "
+        f"the check is running in the background — relay-client status tells its verdict; "
+        f"stop with: relay-client stop; log {LOG_FILE}")
+    # detached: the menu bar refreshes as soon as this returns, and the check must outlive the terminal that ran start
+    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "check"], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def probe():
+    """DNS and the two HTTPS requests through the TUN at once: (the DNS answer or None, tunnel's code, direct's code)"""
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        dns = pool.submit(dns_ok, 3)
+        tunnel = pool.submit(lambda: curl(HEALTH_TUNNEL, 8)[0])
+        direct = pool.submit(lambda: curl(HEALTH_DIRECT, 8)[0])
+        ok, answer = dns.result()
+        return (answer if ok else None), tunnel.result(), direct.result()
+
+
+def check_passes(p):
+    return bool(p[0]) and p[1] == 204 and p[2] in (200, 301, 302)
+
+
+def save_check(ok, err):
+    CHECK_FILE.parent.mkdir(parents=True, exist_ok=True)
+    CHECK_FILE.write_text(json.dumps({"t": time.time(), "ok": ok, "err": err}))
+
+
+def last_check():
+    """the verdict of the last start's check — {t, ok, err} — or None when there was none"""
+    try:
+        return json.loads(CHECK_FILE.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def last_failure():
+    c = last_check()
+    return f"; the last start's check failed: {c['err']}" if c and not c["ok"] else ""
+
+
+def cmd_check():
+    """the second half of start, in the background: DNS and the two HTTPS requests through the TUN, tried again while the
+    first handshakes warm up (CHECK_SECONDS); stops the daemon when they never answer, and leaves the verdict in
+    check.json for status and the menu"""
+    if not running_pid():
+        return
+    deadline = time.time() + CHECK_SECONDS
+    p = probe()
+    while not check_passes(p) and time.time() < deadline and running_pid():
+        time.sleep(0.5)
+        p = probe()
+    if not running_pid():                       # stopped meanwhile: nothing to judge
+        return
+    if check_passes(p):
+        save_check(True, None)
+        return
+    stop_quietly()
+    save_check(False, f"through the TUN nothing answers (dns {p[0]!r}, {HEALTH_TUNNEL} {p[1]}, {HEALTH_DIRECT} {p[2]})")
 
 
 def stop_quietly():
@@ -295,7 +349,8 @@ def cmd_log(n):
 def cmd_status():
     pid = running_pid()
     if not pid or not tun_up():
-        say(f"relay-client: down (daemon {'pid ' + str(pid) if pid else 'not running'}, TUN {'up' if tun_up() else 'down'})")
+        say(f"relay-client: down (daemon {'pid ' + str(pid) if pid else 'not running'}, TUN {'up' if tun_up() else 'down'})"
+            + last_failure())
         return
     ms, code = latency()
     ok, _ = dns_ok(3)
@@ -326,10 +381,13 @@ def cmd_bar():
         say(f"Restart {item} param1=restart")
     else:
         say("relay off")
+        c = last_check()
+        if c and not c["ok"]:
+            say(f"Last start failed: {c['err'][:80]}")
         say("---")
         say(f"Start {item} param1=start")
-    say(f"Status | bash={me} param1=show param2=status")
-    say(f"Log | bash={me} param1=show param2=log")
+    say(f"Status | bash={me} param1=show param2=status terminal=false")     # show opens WezTerm itself; iTerm must not open too
+    say(f"Log | bash={me} param1=show param2=log terminal=false")
     say("---")
     say("Config: " + str(CONFIG))
 
@@ -382,7 +440,7 @@ def cmd_uninstall():
 COMMANDS = {"status": lambda a: cmd_status(), "start": lambda a: cmd_start(), "stop": lambda a: cmd_stop(),
             "restart": lambda a: cmd_restart(), "autostart": lambda a: cmd_autostart(a[0] if a else ""),
             "profile": lambda a: cmd_profile(), "log": lambda a: cmd_log(int(a[0]) if a else 50),
-            "bar": lambda a: cmd_bar(), "show": lambda a: cmd_show(a[0] if a else "status"),
+            "bar": lambda a: cmd_bar(), "show": lambda a: cmd_show(a[0] if a else "status"), "check": lambda a: cmd_check(),
             "install": lambda a: cmd_install(), "uninstall": lambda a: cmd_uninstall()}
 
 
