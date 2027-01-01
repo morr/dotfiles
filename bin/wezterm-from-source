@@ -15,15 +15,31 @@
 # stock build: rerun this script afterwards. Homebrew's symlinks (/opt/homebrew/bin/wezterm*)
 # point into the app bundle, so the CLI follows along.
 #
+# The bundle is signed with the self-signed identity "WezTerm Dev" of the login keychain, not
+# ad-hoc: an ad-hoc signature is identified by the hash of one build, so every permission macOS
+# grants the app — Local Network above all, without which pi's tool shells get `no route to host`
+# to every LAN address but the gateway — is lost with that build, and the next one starts without
+# it and without a prompt. The identity is made once by hand (`security find-identity -p codesigning`
+# lists it); without it the build falls back to ad-hoc and says so.
+#
 # Usage: wezterm-from-source [--force]
 #        wezterm-from-source --check
+#        wezterm-from-source --sign
 #   --force quit the running WezTerm without asking; all its panes are terminated
 #   --check tell for each PR whether the installed WezTerm already has it merged and
 #           the source build can be dropped; builds nothing
+#   --sign  re-sign the installed app with the identity named below, WezTerm quit, and
+#           relaunch it; builds nothing
 set -euo pipefail
 
 pulls=(8356 7924)
 src="${WEZTERM_SRC:-$HOME/develop/src/wezterm}"
+app_dir="/Applications"
+
+# `pgrep`/`pkill` see no wezterm-gui on macOS 27; `ps` does.
+wezterm_gui_pids() {
+	ps -axo pid=,comm= | awk -v gui="$app_dir/WezTerm.app/Contents/MacOS/wezterm-gui" '$2 == gui { print $1 }'
+}
 
 # The manual build can go once two things hold at once for every PR: it is merged into
 # main, and the commit of the installed build has that merge in its history (a merged
@@ -77,13 +93,41 @@ check_merged() {
 	exit 3
 }
 
-if [ "${1:-}" = --check ]; then
-	check_merged
+# The identity of the app outlives a rebuild only with a certificate: the header says why.
+sign_app() {
+	local app="$1" identity="${WEZTERM_SIGN_IDENTITY:-WezTerm Dev}"
+	# The ANGLE dylibs the skeleton ships in the bundle root are dropped as ci/deploy.sh drops
+	# them: unneeded on macOS, and in the root they are contents codesign cannot seal.
+	rm -f "$app"/*.dylib
+	local ent="$src/ci/macos-entitlement.plist"
+	if security find-identity -p codesigning 2>/dev/null | grep -q "\"$identity\""; then
+		codesign --force --deep --entitlements "$ent" -s "$identity" "$app"
+	else
+		echo "no code-signing identity \"$identity\" in the keychain (security find-identity -p codesigning):" >&2
+		echo "signing ad-hoc, and the app's permissions — Local Network included — will not survive the next build" >&2
+		codesign --force --deep --entitlements "$ent" -s - "$app"
+	fi
+}
+
+if [ "${1:-}" = --sign ]; then
+	app="$app_dir/WezTerm.app"
+	if [ -n "$(wezterm_gui_pids)" ]; then
+		echo "quit WezTerm first: its running instance keeps the old identity until it is relaunched" >&2
+		exit 1
+	fi
+	sign_app "$app"
+	codesign --verify --deep --strict "$app"
+	echo "signed: $(codesign -d -r- "$app" 2>&1 | sed -n 's/^#* *designated => //p')"
+	open -a WezTerm
+	exit 0
 fi
 
 force="${1:-}"
-app_dir="/Applications"
 dist="$src/dist"
+
+if [ "${1:-}" = --check ]; then
+	check_merged
+fi
 
 bins=(wezterm wezterm-mux-server wezterm-gui strip-ansi-escapes)
 
@@ -124,18 +168,19 @@ tic -xe wezterm -o "$built/Contents/Resources/terminfo" termwiz/data/wezterm.ter
 for bin in "${bins[@]}"; do
 	cp "target/release/$bin" "$built/Contents/MacOS/$bin"
 done
-codesign --force --deep --entitlements ci/macos-entitlement.plist -s - "$built"
+sign_app "$built"
 "$built/Contents/MacOS/wezterm" --version
 
-if pgrep -x wezterm-gui >/dev/null; then
+pids="$(wezterm_gui_pids)"
+if [ -n "$pids" ]; then
 	if [ -z "$force" ]; then
 		panes="$(wezterm cli list 2>/dev/null | tail -n +2 | wc -l | tr -d ' ')"
 		echo "WezTerm is running: $panes pane(s) will be terminated. Continue? [y/N]"
 		read -r answer
 		[ "$answer" = y ] || { echo "aborted; the build is in $built"; exit 1; }
 	fi
-	pkill -x wezterm-gui
-	for _ in $(seq 1 20); do pgrep -x wezterm-gui >/dev/null || break; sleep 0.5; done
+	kill $pids
+	for _ in $(seq 1 20); do [ -z "$(wezterm_gui_pids)" ] || break; sleep 0.5; done
 fi
 
 if [ -d "$app_dir/WezTerm.app" ]; then

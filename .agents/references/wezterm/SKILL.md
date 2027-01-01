@@ -21,6 +21,8 @@ recomputed the tab bar on every pane title change, and pi's titlebar spinner cha
 times a second per session, which pinned the GUI thread at 100% once a few sessions worked at once —
 PR #8356 fixes that; PR #7924 adds the kitty graphics protocol's unicode placeholders that image
 previews are positioned with. `brew upgrade --cask wezterm` overwrites the build: rerun the script.
+The build is signed with the self-signed identity «WezTerm Dev» of the login keychain: a stable identity
+keeps the app's macOS permissions across rebuilds (the Local Network trap below).
 
 ## Why this shape
 
@@ -109,11 +111,24 @@ previews are positioned with. `brew upgrade --cask wezterm` overwrites the build
 - **OSC 7 from zsh**: `%`, `#` and `?` are encoded by hand (`%25`, `%23`, `%3F`), and in
   `${var//#/}` a leading `#` or `%` of the pattern is an anchor — escape it, while the replacement
   keeps a backslash literally.
+- **A permission belongs to the code identity; ad-hoc is the hash of one build.** With the app signed
+  ad-hoc, each rebuild starts without the Local Network permission and is never asked: from pi's tool
+  shells and from the launchd-started sing-box every LAN address but the gateway answered
+  `No route to host` at once, while `sudo` and Terminal.app went through and the Local Network record
+  «WezTerm» read *on* — for an earlier build's `cdhash`. `codesign -d -r- /Applications/WezTerm.app`
+  names the identity the installed build has. The cure is `wezterm-from-source --sign` — the same
+  block on the installed app, WezTerm quit; then allow the prompt on the first LAN access.
+  `security find-identity -v` lists an identity once its certificate is trusted; signing works before
+  that, the key handed to codesign through the import's `-T /usr/bin/codesign`.
+- **`pgrep` and `pkill` see no `wezterm-gui` on macOS 27, `ps -axo pid=,comm=` does**: the script
+  finds and stops the GUI through `ps` (`wezterm_gui_pids`), and a `--sign` on a running WezTerm signs
+  the bundle fine — the running instance keeps its old identity until it is relaunched.
 
 ## Where things live
 
 `.wezterm.lua` (the config; symlinked by `do_symlink`), `.zshrc` (the WezTerm hooks: `_wezterm_precmd`
-and `_wezterm_preexec`), `bin/wezterm-from-source` (the build; the source at `~/develop/src/wezterm`,
+and `_wezterm_preexec`), `bin/wezterm-from-source` (the build, signed with «WezTerm Dev» — a Code Signing certificate of the login
+keychain, made once by hand; the source at `~/develop/src/wezterm`,
 checked out on the PR branches), `~/.local/share/wezterm/sessions.json` (the saved layout),
 `~/.local/share/wezterm/gui-sock-<pid>` (one per running GUI), `~/.guard.rb` (the guard status var),
 and on pi's side `titlebar-spinner.ts`, `tab-thinking-level.ts` and `session-resume.ts` under
