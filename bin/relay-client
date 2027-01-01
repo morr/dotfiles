@@ -50,7 +50,6 @@ LOCAL = socket.gethostname().split(".")[0].lower()      # the device name in rel
 TUN_GW, TUN_DNS = "172.19.0.1", "172.19.0.2"
 HEALTH_TUNNEL = "https://www.gstatic.com/generate_204"   # the two pings of relay-server's view, measured from this Mac
 HEALTH_DIRECT = "https://ya.ru/"                         # through the TUN: the foreign internet, and Runet that the relay lets go direct
-PING_MS = {"direct": (50, 150), "tunnel": (300, 500)}   # the ping's colour as in relay-server: green under the first, yellow under the second, red from it
 WEZTERM = "/Applications/WezTerm.app/Contents/MacOS/wezterm"   # the CLI of the app built by wezterm-from-source
 DEFAULTS = {"RELAY_PORT": "2443", "RELAY_PUBLIC_PORT": "443", "RELAY_SERVER_NAME": "www.microsoft.com"}
 SUDO_COMMANDS = [        # exactly what `start`, `stop`, `restart` and `autostart` run with sudo -n
@@ -192,11 +191,6 @@ def latency_for(url):
     return (round(secs * 1000) if code in (204, 200, 301, 302, 403) else None), code
 
 
-def ping_colour(via, ms):
-    green, yellow = PING_MS[via]
-    return "green" if ms < green else "yellow" if ms < yellow else "red"
-
-
 def latency():
     return latency_for(HEALTH_TUNNEL)
 
@@ -309,24 +303,24 @@ def cmd_status():
 
 
 def cmd_bar():
-    """the menu bar: `⬤ 844 · 15 ms` — the foreign internet through the tunnel, then Runet, the two pings of relay-server's
-    view measured from this Mac through the TUN (the time to the first byte) — coloured
-    by the tunnel's, red when either has failed; `○ relay off` when the daemon or the TUN is down"""
+    """the menu bar: `135ms RU · 691ms WWW` — the two pings of relay-server's view measured from this Mac through the TUN
+    (the time to the first byte): Runet on ya.ru, then the foreign internet; `n/a` when one did not answer. `relay off`
+    when the daemon or the TUN is down. No colour: the numbers say it themselves. Only this line stands before the first `---`: SwiftBar
+    cycles the menu bar text through every line of the first section, and the breakdown belongs in the menu"""
     me = str(DOTFILES / "bin" / "relay-client")
     item = f"| bash={me} refresh=true"
     if running_pid() and tun_up():
         tunnel, _ = latency_for(HEALTH_TUNNEL)
         direct, _ = latency_for(HEALTH_DIRECT)
-        shown = [tunnel, direct]
-        colour = ping_colour("tunnel", tunnel) if None not in shown else "red"
-        say(f"⬤ {shown[0] or 'err'} · {shown[1] or 'err'} ms | color={colour}")
-        say(f"tunnel · internet · {tunnel or 'no answer'} | color={ping_colour('tunnel', tunnel) if tunnel else 'red'}")
-        say(f"direct · runet · {direct or 'no answer'} | color={ping_colour('direct', direct) if direct else 'red'}")
+        say(f"{direct or 'n/a'}ms RU · {tunnel or 'n/a'}ms WWW")
+        say("---")
+        say(f"tunnel · internet · {tunnel or 'no answer'}")
+        say(f"direct · runet · {direct or 'no answer'}")
         say("---")
         say(f"Stop {item} param1=stop")
         say(f"Restart {item} param1=restart")
     else:
-        say("○ relay off")
+        say("relay off")
         say("---")
         say(f"Start {item} param1=start")
     say(f"Status | bash={me} param1=show param2=status")
