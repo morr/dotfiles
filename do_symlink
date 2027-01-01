@@ -78,6 +78,15 @@ end
 
 symlink("#{current_dir}/lazygit/config.yml", "#{Dir.home}/Library/Application Support/lazygit/config.yml")
 
+# Preferences are written by cfprefsd, which replaces a symlink with a plain file at the first write: SwiftBar's
+# settings are kept in the repo and imported into its domain instead of being linked (the keys merge, the rest stays).
+swiftbar_prefs = "#{current_dir}/Library/Preferences/com.ameba.SwiftBar.plist"
+if system("defaults import com.ameba.SwiftBar #{Shellwords.escape(swiftbar_prefs)}")
+  puts "  imported: #{Dir.home}/Library/Preferences/com.ameba.SwiftBar.plist <- #{swiftbar_prefs}"
+else
+  puts "  FAILED: defaults import com.ameba.SwiftBar #{swiftbar_prefs}"
+end
+
 # The instruction file and its docs are shared by both harnesses: ZCode and pi
 # each read them from their own agent dir, and ~/.agents is a real directory
 # (it holds the installed skills), so its two entries are linked one by one

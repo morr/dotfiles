@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- SwiftBar's lasting settings; do_symlink imports it into the domain (defaults import com.ameba.SwiftBar): cfprefsd
+     replaces a symlinked preferences file with a plain one at the first write, so a link would not survive. The volatile
+     keys — Sparkle's update times, window frames — stay out of the repo. -->
+<plist version="1.0">
+<dict>
+	<key>DisabledPlugins</key>
+	<array>
+		<string>throughput.3s.sh</string>
+		<string>/Users/morr/dotfiles/swiftbar/throughput.3s.sh</string>
+	</array>
+	<key>MakePluginExecutable</key>
+	<true/>
+	<key>PluginDirectory</key>
+	<string>/Users/morr/dotfiles/swiftbar</string>
+</dict>
+</plist>
